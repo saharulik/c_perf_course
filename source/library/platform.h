@@ -16,12 +16,6 @@ namespace Iva::platform {
 
     using namespace log::debug;
 
-    using size_buffer_type = int16_t;
-
-    constexpr size_buffer_type max_size_buffer{ 2048 };
-    size_buffer_type size_of_file_buffer{ 0 };
-    int8_t file_buffer[max_size_buffer];
-
 #ifdef WINDOWS
 
     namespace windows {
@@ -55,9 +49,9 @@ namespace Iva::platform {
         // function mark the constexpr
         // TODO (Ivan): Rewrite to async like CreateFileEx and anothers
         // because windows use it as newer version
-        inline bool open_file(LPCSTR& file_path, HANDLE& handle) {
+        inline bool open_file(const char& file_path, HANDLE& handle) {
             handle = CreateFile(
-                TEXT(file_path),
+                TEXT(&file_path),
                 GENERIC_READ,
                 FILE_SHARE_READ,
                 NULL,
@@ -74,7 +68,7 @@ namespace Iva::platform {
             return true;
         }
 
-        inline bool get_size_of_file(const HANDLE& handle, LARGE_INTEGER& file_size) {
+        inline bool get_size_of_file(const HANDLE handle, LARGE_INTEGER& file_size) {
             if (GetFileSizeEx(handle, &file_size) == 0) {
                 std::cerr << "Failed to get size of file\n";
                 log_error();
@@ -84,9 +78,9 @@ namespace Iva::platform {
             return true;
         }
 
-        inline bool write_file_to_buffer(const HANDLE& handle, const DWORD& bytes_to_read) {
+        inline bool write_file_to_buffer(const HANDLE handle, int8_t& out_buffer, const size_t bytes_to_read) {
             LPDWORD bytes_readed{ NULL };
-            if ((ReadFile(handle, file_buffer, bytes_to_read, bytes_readed, NULL) != TRUE
+            if ((ReadFile(handle, &out_buffer, bytes_to_read, bytes_readed, NULL) != TRUE
                 && *bytes_readed != 0)
                 || GetLastError() != ERROR_SUCCESS
                 ) /* Short-circuit evaluation rule is used */ {
@@ -98,27 +92,36 @@ namespace Iva::platform {
             return true;
         }
 
-        bool fill_file_buffer(const char* file_path) {
+        inline bool get_file_buffer(const HANDLE handle, const size_t data_size, int8_t& out_buffer, size_t& out_size) {
+            // Get file size
+            LARGE_INTEGER size_file_handle;
+            if (!get_size_of_file(handle, size_file_handle)) {
+                return false;
+            }
 
-            HANDLE handle{ NULL };
+            if (static_cast<const size_t>(size_file_handle.QuadPart) > data_size) {
+                std::cerr << "File size is bigger than buffer for file" << std::endl;
+                log_info("File   size: ", size_file_handle.QuadPart);
+                log_info("Buffer size: ", data_size   );
+                return false;
+            }
+
+            // Fill file buffer
+            out_size = size_file_handle.QuadPart;
+            return write_file_to_buffer(handle, out_buffer, size_file_handle.QuadPart);
+        }
+
+        inline bool fill_file_buffer(const char& file_path, const size_t data_size, int8_t& out_buffer, size_t& out_size) {
+
+            // Get handle of file
+            HANDLE handle { NULL };
             if (!open_file(file_path, handle))
                 return false;
 
-            LARGE_INTEGER size_file_handle;
-            if (!get_size_of_file(handle, size_file_handle))
-                goto exit;
-
-            log_info(size_file_handle.QuadPart > max_size_buffer, "Size of file is bigger than buffer size");
-
-            if (write_file_to_buffer(handle, size_file_handle.QuadPart)) {
-                CloseHandle(handle);
-                size_of_file_buffer = size_file_handle.QuadPart;
-                return true;
-            }
-
-        exit:
+            bool res = false;
+            res = get_file_buffer(handle, data_size, out_buffer, out_size);
             CloseHandle(handle);
-            return false;
+            return res;
         }
 
     } // windows
@@ -147,6 +150,10 @@ namespace Iva::platform {
     } // linux
 
 #endif // LINUX
+
+    inline bool get_file(const char& file_path, const size_t data_size, int8_t& data, size_t& size) {
+        return windows::fill_file_buffer(file_path, data_size, data, size);
+    }
 
 } // Iva::platform
 

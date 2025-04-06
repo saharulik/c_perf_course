@@ -1,8 +1,6 @@
 // TODO
-// write get buffer for windows and linux
-// for windows retrieve message buffer with FormatMessage
+// write get buffer for  linux
 // for linux repeat all again
-// use macro for win and linux
 
 // print buffer as binary to terminal
 
@@ -14,8 +12,8 @@
 //#include <system_error>
 #include <iostream>
 #include "log.h"
-#include "platform.h"
 #include "array.h"
+#include "platform.h"
 //#include <sys/types.h>
 //#include <sys/stat.h>
 //#include <unistd.h>
@@ -26,53 +24,79 @@ using char_type = char;
 using opcode_type = uint8_t;
 using size_type = size_t;
 
-enum OPCODE : opcode_type {
-  RM_TO_FROM_R = 0x22
+enum class OPCODE : uint8_t {
+  RM_TO_FROM_R = 0b100010  ,
+  RR           = 0b11111111 ,
+  MAX = RR
 };
 
-constexpr opcode_type max_opcode_num { 0xFF };
+enum class MODE : char {
+    MM   = 0b00,
+    MM8  = 0b01,
+    MM16 = 0b10,
+    RM   = 0b11,
+};
 
- Iva::array<const char*, max_opcode_num> array_of_str_opcodes;
+constexpr size_t size_of_array_opcode { static_cast<const size_t>(OPCODE::MAX) };
+using opcode_array_type = Iva::array<const char*, size_of_array_opcode>;
 
+opcode_array_type array_of_str_opcodes;
 
-
- constexpr void print_opcode(const opcode_type& opcode) {
-  log_info(opcode > max_opcode_num, "The opcode is bigger than array of string opcodes in function print_opcode");
-  std::cout << array_of_str_opcodes[opcode];
+ constexpr void print_opcode(const OPCODE opcode) {
+  const opcode_array_type::size_type index = static_cast<const opcode_array_type::size_type>(opcode);
+  std::cout << array_of_str_opcodes[index];
 }
 
 // Problematic to add cases to switch and look u for OPCODE enum
-constexpr bool is_opcode(const opcode_type& opcode) {
+constexpr bool is_opcode(const OPCODE opcode) {
   switch(opcode) {
     case OPCODE::RM_TO_FROM_R:
       return true;
     default:
-      log_info("Was found not possible opcode in function print_opcode_str");
+      log_info("Was found not possible opcode in function is_opcode");
       return false;
   }
 }
 
+constexpr OPCODE get_opcode(int8_t byte) {
+    OPCODE res_opcode = OPCODE::MAX;
+    for (int index_byte = 0; index_byte < 8; ++index_byte) {
+        log_info(((byte & 128) / 128));
+        byte = byte >> 1;
+        res_opcode = static_cast<OPCODE>(byte);
+        if (is_opcode(res_opcode))
+            return res_opcode;
+    }
+    return OPCODE::MAX;
+}
+
+constexpr void insert_opcode(const OPCODE opcode, const char* str) {
+    array_of_str_opcodes[static_cast<opcode_array_type::size_type>(opcode)] = { str };
+}
+
+
+
+
+
+
 int main(int argc, char* argv[]) {
     using namespace Iva::platform;
-    #ifdef WINDOWS
-    using namespace Iva::platform::windows;
-    #elif LINUX
-    using namespace Iva::platform::linux;
-    #endif
 
-  array_of_str_opcodes.fill("\0");
-#if 1
-  array_of_str_opcodes[OPCODE::RM_TO_FROM_R] = { "MOV" };
-  
-  is_opcode(OPCODE::RM_TO_FROM_R);
+    array_of_str_opcodes.fill(nullptr);
   
     if (argc != 2) { // Expected two arguments
-    std::cerr << "Not valid argument. Expected 1\n";
-    abort();
+        std::cerr << "Not valid argument. Expected path to file" << std::endl;
+        abort();
     }
 
-   if (!fill_file_buffer(argv[1]))
-       abort();
+    Iva::array<int8_t, 2048> file_buffer;
+    {
+        size_t  file_size;
+        if (!get_file(*argv[1], file_buffer.max_size(), file_buffer.data(), file_size))
+            abort();
+
+        file_buffer.resize(file_size);
+    }
 
 //  off_t offset = lseek(fd, 0, SEEK_END);
 //  if (offset == -1) {
@@ -118,13 +142,35 @@ int main(int argc, char* argv[]) {
 //    }
 //    std::cout << '\n';
 //  }
+
+    const size_t file_size { file_buffer.size() };
+
+   // if file was empty
+    if (!file_size) {
+        std::cerr << "File is empty" << std::endl;
+        abort();
+    }
+
   
-  for (int index_buffer = 0; index_buffer < size_of_file_buffer; ++index_buffer) {
+  for (size_t index_buffer { 0 } ; index_buffer < file_size; ++index_buffer) {
     int8_t byte = { file_buffer[index_buffer] };
     std::cout << index_buffer << '\n';
     for (int index_byte = 0; index_byte < 8; ++index_byte) {
       std::cout << (byte & 128) / 128;
       byte = byte << 1;
+      switch (static_cast<OPCODE>(byte)) {
+        case OPCODE::RM_TO_FROM_R: {
+            (byte & 128) / 128;             // 7 bit
+            byte = byte << 1;
+            bool wide = (byte & 128) / 128; // 8 bit
+        }
+        break;
+        default:
+        break;
+      }
+      // if (is_opcode(static_cast<OPCODE>(byte)))
+        
+
     }
     std::cout << '\n';
   }
@@ -132,6 +178,5 @@ int main(int argc, char* argv[]) {
   
   //delete[] buf;
   //close(fd);
- #endif
   return 0;
 }

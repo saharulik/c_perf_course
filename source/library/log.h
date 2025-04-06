@@ -5,21 +5,25 @@
 
 namespace Iva {
 
-    using char_type = char;
-
     namespace log {
 
         namespace debug {
 
-            constexpr void log_info([[maybe_unused]] bool expr, [[maybe_unused]] const char_type* msg) {
+            template<typename ...Args>
+            constexpr void log_info([[maybe_unused]] bool expr, [[maybe_unused]] Args && ...args) {
 #ifdef DEBUG_INFO
-                if (expr)
-                    std::clog << msg << std::endl;
+                if (expr) {
+                    (std::cout << ... << args);
+                    std::cout << std::endl;
+                }
 #endif
             }
-            constexpr void log_info([[maybe_unused]] const char_type* msg) {
+
+            template<typename ...Args>
+            constexpr void log_info([[maybe_unused]] Args && ...args) {
 #ifdef DEBUG_INFO
-                std::clog << msg << std::endl;
+                (std::cout << ... << args);
+                std::cout << std::endl;
 #endif
             }
         }
