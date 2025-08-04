@@ -11,14 +11,13 @@
 //#include <cstdlib>
 //#include <system_error>
 #include <iostream>
-#include "log.h"
-#include "array.h"
-#include "platform.h"
+#include <unordered_map>
+#include "library/log.h"
+#include "library/array.h"
+#include "library/platform.h"
 //#include <sys/types.h>
 //#include <sys/stat.h>
 //#include <unistd.h>
-
-using namespace Iva::log::debug;
 
 using char_type = char;
 using opcode_type = uint8_t;
@@ -26,7 +25,7 @@ using size_type = size_t;
 
 enum class OPCODE : uint8_t {
   RM_TO_FROM_R = 0b100010  ,
-  RR           = 0b11111111 ,
+  RR           = 0b11111111,
   MAX = RR
 };
 
@@ -42,9 +41,9 @@ using opcode_array_type = Iva::array<const char*, size_of_array_opcode>;
 
 opcode_array_type array_of_str_opcodes;
 
- constexpr void print_opcode(const OPCODE opcode) {
+constexpr void print_opcode(const OPCODE opcode) {
   const opcode_array_type::size_type index = static_cast<const opcode_array_type::size_type>(opcode);
-  std::cout << array_of_str_opcodes[index];
+  Iva::log_info(array_of_str_opcodes[index]);
 }
 
 // Problematic to add cases to switch and look u for OPCODE enum
@@ -53,7 +52,7 @@ constexpr bool is_opcode(const OPCODE opcode) {
     case OPCODE::RM_TO_FROM_R:
       return true;
     default:
-      log_info("Was found not possible opcode in function is_opcode");
+      Iva::log_debug_info("Was found not possible opcode in function is_opcode");
       return false;
   }
 }
@@ -61,7 +60,7 @@ constexpr bool is_opcode(const OPCODE opcode) {
 constexpr OPCODE get_opcode(int8_t byte) {
     OPCODE res_opcode = OPCODE::MAX;
     for (int index_byte = 0; index_byte < 8; ++index_byte) {
-        log_info(((byte & 128) / 128));
+        Iva::log_debug_info(((byte & 128) / 128));
         byte = byte >> 1;
         res_opcode = static_cast<OPCODE>(byte);
         if (is_opcode(res_opcode))
@@ -74,13 +73,7 @@ constexpr void insert_opcode(const OPCODE opcode, const char* str) {
     array_of_str_opcodes[static_cast<opcode_array_type::size_type>(opcode)] = { str };
 }
 
-
-
-
-
-
 int main(int argc, char* argv[]) {
-    using namespace Iva::platform;
 
     array_of_str_opcodes.fill(nullptr);
   
@@ -91,8 +84,8 @@ int main(int argc, char* argv[]) {
 
     Iva::array<int8_t, 2048> file_buffer;
     {
-        size_t  file_size;
-        if (!get_file(*argv[1], file_buffer.max_size(), file_buffer.data(), file_size))
+        size_t file_size;
+        if (!Iva::get_file_content(*argv[1], file_buffer.max_size(), file_buffer.data(), file_size))
             abort();
 
         file_buffer.resize(file_size);
@@ -160,9 +153,9 @@ int main(int argc, char* argv[]) {
       byte = byte << 1;
       switch (static_cast<OPCODE>(byte)) {
         case OPCODE::RM_TO_FROM_R: {
-            (byte & 128) / 128;             // 7 bit
-            byte = byte << 1;
-            bool wide = (byte & 128) / 128; // 8 bit
+            // (byte & 128) / 128;             // 7 bit
+            // byte = byte << 1;
+            // bool wide = (byte & 128) / 128; // 8 bitl
         }
         break;
         default:

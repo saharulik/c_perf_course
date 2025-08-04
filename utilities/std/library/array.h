@@ -1,4 +1,3 @@
-
 #ifndef PERFAWARE_LIBRARY_ARRAY_H_
 #define PERFAWARE_LIBRARY_ARRAY_H_
 
@@ -7,8 +6,6 @@
 #include "log.h"
 
 namespace Iva {
-
-    using namespace log::debug;
 
     template<class T, const size_t N>
     struct array {
@@ -32,17 +29,17 @@ namespace Iva {
         }
 
         constexpr void resize( size_type count ) noexcept {
-            log_info(count > max_size(), "New size of array is bigger than max size");
+            log_debug_info(count > max_size(), "New size of array is bigger than max size");
             current_size = count;
         }
 
         constexpr reference operator[](size_type pos) {
-            log_info(pos > array::max_size(), "Getting out bound element in array");
+            log_debug_info(pos > array::max_size(), "Getting out bound element in array");
             return c_array[pos];
         }
 
         constexpr const_reference operator[](size_type pos) const {
-            log_info(pos > array::max_size(), "Getting out bound element in array");
+            log_debug_info(pos > array::max_size(), "Getting out bound element in array");
             return c_array[pos];
         }
 
