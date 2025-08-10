@@ -5,7 +5,7 @@
 namespace Iva {
 
         inline void log_error() {
-#ifdef DEBUG_INFO
+#ifndef NDEBUG
             LPVOID buffer_message{ NULL };
             DWORD message_id{ GetLastError() };
 
@@ -20,10 +20,10 @@ namespace Iva {
                 (LPTSTR)&buffer_message,
                 0,
                 NULL) == 0) {
-                std::cerr << "Failed to format error message\n";
+                Iva::log_error("Failed to format error message");
                 return;
             }
-            std::cerr << (LPCSTR)buffer_message;
+            Iva::log_error((LPCSTR)buffer_message);
             LocalFree(buffer_message);
 #endif // DEBUG_INFO
         }
@@ -44,7 +44,7 @@ namespace Iva {
             NULL
         );
         if (handle == INVALID_HANDLE_VALUE) {
-            std::cerr << "Failed to open a file\n";
+            Iva::log_error("Failed to open a file");
             log_error();
             return false;
         }
@@ -54,7 +54,7 @@ namespace Iva {
 
     inline bool get_size_of_file(const HANDLE handle, LARGE_INTEGER& file_size) {
         if (GetFileSizeEx(handle, &file_size) == 0) {
-            std::cerr << "Failed to get size of file\n";
+            Iva::log_error("Failed to get size of file");
             log_error();
             return false;
         }
@@ -68,7 +68,7 @@ namespace Iva {
             && *bytes_readed != 0)
             || GetLastError() != ERROR_SUCCESS
             ) /* Short-circuit evaluation rule is used */ {
-            std::cerr << "Failed to write file to buffer\n";
+            Iva::log_error("Failed to write file to buffer");
             log_error();
         }
         log_debug_info("File was written to buffer");
@@ -83,7 +83,7 @@ namespace Iva {
         }
 
         if (static_cast<const size_t>(size_file_handle.QuadPart) > data_size) {
-            std::cerr << "File size is bigger than buffer for file" << std::endl;
+            Iva::log_error("File size is bigger than buffer for file");
             log_debug_info("File   size: ", size_file_handle.QuadPart);
             log_debug_info("Buffer size: ", data_size   );
             return false;

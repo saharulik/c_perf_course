@@ -1,4 +1,6 @@
-set(SRCS main.cpp)
+set(SRCS main.cpp
+         Opcode.h
+         Opcode.cpp)
 
 add_executable(main ${SRCS})
 
