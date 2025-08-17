@@ -4,9 +4,23 @@
 #include <string>
 
 enum class OPCODE : uint8_t {
-  RM_TO_FROM_R = 0b10001000,
-  RR           = 0b11111111,
-  MAX = RR
+  MOV_R_RM     = 0b10001000,
+  MOV_IMM_RM   = 0b11000110,
+  MOV_IMM_R    = 0b10110000,
+
+  ADD_R_RM     = 0b00000000,
+  ADD_IMM_RM   = 0b10000000,
+  ADD_IMM_ACML = 0b00000100,
+
+  SUB_R_RM     = 0b00101000,
+  SUB_IMM_RM   = ADD_IMM_RM,
+  SUB_IMM_ACML = 0b00101100,
+
+  CMP_R_RM     = 0b00111000,
+  CMP_IMM_RM   = ADD_IMM_RM,
+  CMP_IMM_ACML = 0b00111100,
+
+  MAX = 8
 };
 
 enum class MODE : int8_t {
@@ -48,3 +62,9 @@ enum class REG_FIELD : int8_t {
 #define DEF_FUN_OPCODE(opcode_name) std::string get##opcode_name (int8_t*& buf)
 
 DEF_FUN_OPCODE(RM_TO_FROM_R);
+DEF_FUN_OPCODE(IMM_TO_REG);
+
+std::string opcode_pattern_mode_1(int8_t*& buf, const char& inst_str);
+std::string opcode_pattern_mode_2(int8_t*& buf, const char& inst_str);
+std::string opcode_pattern_mode_3(int8_t*& buf, const char& inst_str);
+std::string opcode_pattern_mode_4(int8_t*& buf, const char& inst_str);

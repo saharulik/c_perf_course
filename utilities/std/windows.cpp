@@ -1,6 +1,9 @@
 #include <windows.h>
 #include "library/log.h"
 
+#include <fstream>
+#include <filesystem>
+
 // Platform stuff to do
 namespace Iva {
 
@@ -94,7 +97,7 @@ namespace Iva {
         return write_file_to_buffer(handle, out_buffer, size_file_handle.QuadPart);
     }
 
-    inline bool fill_file_buffer(const char& file_path, const size_t data_size, int8_t& out_buffer, size_t& out_size) {
+    inline bool read_file_buffer(const char& file_path, const size_t data_size, int8_t& out_buffer, size_t& out_size) {
 
         // Get handle of file
         HANDLE handle { NULL };
@@ -108,7 +111,49 @@ namespace Iva {
     }
 
     bool get_file_content(const char& file_path, const size_t data_size, int8_t& data, size_t& size) {
-        return fill_file_buffer(file_path, data_size, data, size);
+        return read_file_buffer(file_path, data_size, data, size);
+    }
+
+    bool open_file(const char& file_path, std::ofstream& file_stream) {
+        file_stream.open(&file_path, std::ios::trunc);
+        if (!file_stream) {
+            Iva::log_error("Get error while opened file");
+            return false;
+        }
+        Iva::log_info("File was open successfully for writing");
+        return true;
+    }
+
+    bool fill_file_buffer(std::ofstream& file_stream, const char& data, const size_t size) {
+        file_stream.write(&data, size);
+
+        if (file_stream.bad())
+            Iva::log_error("I/O error while reading");
+        else if (file_stream.fail())
+            Iva::log_error("Non-integer data encountered");
+        else
+            return true;
+        
+        return false;
+    }
+
+    bool fill_file(const char& file_path, const char& data, const size_t size) {
+        std::ofstream file_stream;
+
+        // open file or create if needed
+        if (!open_file(file_path, file_stream))
+            return false;
+
+        // fill file
+        bool res {false};
+        res = fill_file_buffer(file_stream, data, size);
+        file_stream.close();
+        return res;
+    }
+
+    std::string get_file_name(const char& file_path) {
+        std::filesystem::path file_name(&file_path);
+        return file_name.filename().string();
     }
 
 } // Iva
