@@ -1,6 +1,7 @@
 #include "Opcode.h"
 #include <unordered_map>
 #include <array>
+#include <functional>
 #include "library/log.h"
 
 const std::array<const char *, static_cast<size_t>(REG_FIELD::Max)> str_reg_arr {
@@ -36,14 +37,14 @@ const std::array<const char *, static_cast<size_t>(REG_FIELD::Max)> str_mem_arr 
     "bx",
 };
 
-uint16_t advance_get_2_bytes(int8_t*& buf) {
+int16_t advance_get_2_bytes(const int8_t*& buf) {
     buf += 2;
-    return *((uint16_t*)(buf - 2));
+    return *((int16_t*)(buf - 2));
 }
 
-uint8_t advance_get_byte(int8_t*& buf) {
+int8_t advance_get_byte(const int8_t*& buf) {
     buf += 1;
-    return *((uint8_t*)(buf - 1));
+    return *((int8_t*)(buf - 1));
 }
 
 void get_mode_reg_rm(const char byte, MODE& mode, int8_t& reg, int8_t& rm) {
@@ -52,54 +53,368 @@ void get_mode_reg_rm(const char byte, MODE& mode, int8_t& reg, int8_t& rm) {
     rm = uint8_t(byte) & 0b111;
 }
 
-DEF_FUN_OPCODE(RM_TO_FROM_R) {
+void opcode_pattern_mode_1_asm(const int8_t*& buf, AsmCommand& com);
+void opcode_pattern_mode_2_asm(const int8_t*& buf, AsmCommand& com);
+void opcode_pattern_mode_3_asm(const int8_t*& buf, AsmCommand& com);
+void opcode_pattern_mode_4_asm(const int8_t*& buf, AsmCommand& com);
+void opcode_pattern_one_byte_asm(const int8_t*& buf, AsmCommand& com);
+
+struct opcode_mapping {
+    std::function<void(const int8_t*& buf, AsmCommand&)> func{};
+    const char* opcode_name = nullptr; 
+};
+
+std::unordered_map<OPCODE, opcode_mapping> opcode_map{
+    {OPCODE::MOV_R_RM, {opcode_pattern_mode_1_asm, "mov"}},
+    {OPCODE::MOV_IMM_RM, {opcode_pattern_mode_2_asm, "mov"}},
+    {OPCODE::MOV_IMM_R, {opcode_pattern_mode_3_asm, "mov"}},
+
+    {OPCODE::ADD_R_RM, {opcode_pattern_mode_1_asm, "add"}},
+    {OPCODE::ADD_IMM_RM, {opcode_pattern_mode_2_asm, "REPLACE_HERE"}},
+    {OPCODE::ADD_IMM_ACML, {opcode_pattern_mode_4_asm, "add"}},
+
+    {OPCODE::SUB_R_RM, {opcode_pattern_mode_1_asm, "sub"}},
+    {OPCODE::SUB_IMM_RM, {opcode_pattern_mode_2_asm, "REPLACE_HERE"}},
+    {OPCODE::SUB_IMM_ACML, {opcode_pattern_mode_4_asm, "sub"}},
+
+    {OPCODE::CMP_R_RM, {opcode_pattern_mode_1_asm, "cmp"}},
+    {OPCODE::CMP_IMM_RM, {opcode_pattern_mode_2_asm, "REPLACE_HERE"}},
+    {OPCODE::CMP_IMM_ACML, {opcode_pattern_mode_4_asm, "cmp"}},
+
+    {OPCODE::RET_JNE_JNZ, {opcode_pattern_one_byte_asm, "jnz"}},
+    {OPCODE::RET_JE_JZ, {opcode_pattern_one_byte_asm, "jz"}},
+    {OPCODE::RET_JL_JNGE, {opcode_pattern_one_byte_asm, "jnge"}},
+    {OPCODE::RET_JLE_JNG, {opcode_pattern_one_byte_asm, "jng"}},
+    {OPCODE::RET_JB_JNAE, {opcode_pattern_one_byte_asm, "jnae"}},
+    {OPCODE::RET_JBE_JNA, {opcode_pattern_one_byte_asm, "jna"}},
+    {OPCODE::RET_JP_JPE, {opcode_pattern_one_byte_asm, "jpe"}},
+    {OPCODE::RET_JO, {opcode_pattern_one_byte_asm, "jo"}},
+    {OPCODE::RET_JS, {opcode_pattern_one_byte_asm, "js"}},
+    {OPCODE::RET_JNL_JGE, {opcode_pattern_one_byte_asm, "jge"}},
+    {OPCODE::RET_JNLE_JG, {opcode_pattern_one_byte_asm, "jg"}},
+    {OPCODE::RET_JNB_JAE, {opcode_pattern_one_byte_asm, "jae"}},
+    {OPCODE::RET_JNBE_JA, {opcode_pattern_one_byte_asm, "ja"}},
+    {OPCODE::RET_JNP_JPO, {opcode_pattern_one_byte_asm, "jpo"}},
+    {OPCODE::RET_JNO, {opcode_pattern_one_byte_asm, "jno"}},
+    {OPCODE::RET_JNS, {opcode_pattern_one_byte_asm, "jns"}},
+    {OPCODE::RET_LOOP, {opcode_pattern_one_byte_asm, "loop"}},
+    {OPCODE::RET_JCXZ, {opcode_pattern_one_byte_asm, "jcxz"}},
+    {OPCODE::RET_LOOPZ_LOOPE, {opcode_pattern_one_byte_asm, "loope"}},
+    {OPCODE::RET_LOOPNZ_LOOPNE, {opcode_pattern_one_byte_asm, "loopne"}},
+};
+
+void Disassembler::disassem(const int8_t& buf, const size_t buf_size) {
+  for (const int8_t* buff { &buf }; buff != (&buf + buf_size);) {
+    for (auto i {0}; i < 8; i += 1) {
+      const uint8_t opcode = uint8_t(((uint8_t)0xFF << i) & *buff);
+      if (opcode_map.count((OPCODE)opcode)) {
+        AsmCommand asm_com;
+        asm_com.opcode = (OPCODE)opcode;
+        opcode_map[(OPCODE)opcode].func(buff, asm_com);
+        list_coms.push_back(asm_com);
+        break;
+      }
+    }
+  }
+}
+
+void Disassembler::preprocess() {
+    for (decltype(list_coms.size()) i{0}; i < list_coms.size(); i += 1) {
+        switch (list_coms[i].opcode) {
+            case OPCODE::RET_JNE_JNZ:
+            case OPCODE::RET_JE_JZ:
+            case OPCODE::RET_JL_JNGE:
+            case OPCODE::RET_JLE_JNG:
+            case OPCODE::RET_JB_JNAE:
+            case OPCODE::RET_JBE_JNA:
+            case OPCODE::RET_JP_JPE:
+            case OPCODE::RET_JO:
+            case OPCODE::RET_JS:
+            case OPCODE::RET_JNL_JGE:
+            case OPCODE::RET_JNLE_JG:
+            case OPCODE::RET_JNB_JAE:
+            case OPCODE::RET_JNBE_JA:
+            case OPCODE::RET_JNP_JPO:
+            case OPCODE::RET_JNO:
+            case OPCODE::RET_JNS:
+            case OPCODE::RET_LOOP:
+            case OPCODE::RET_JCXZ:
+            case OPCODE::RET_LOOPZ_LOOPE:
+            case OPCODE::RET_LOOPNZ_LOOPNE: {
+                auto labelInd { i + (list_coms[i].data / 2) };
+                postIns.insert(labelInd);
+                list_coms[i].spec = labelInd;
+            }
+        };
+    }
+}
+
+std::string Disassembler::getAsmCode() {
+
+    std::string strComs = "bits 16\n";
+    strComs.reserve(list_coms.size());
+    // auto labelIter { postIns.cbegin() };
+    for (auto i {0}; i < list_coms.size(); i += 1) {
+
+        if (/*labelIter != postIns.cend() && */ postIns.contains(i - 1)) {
+            strComs += "label_";
+            strComs += std::to_string(i - 1);
+            strComs += ':';
+            strComs += '\n';
+            // ++labelIter;
+        }
+
+        auto& com = list_coms[i];
+        std::string ready_string { opcode_map[com.opcode].opcode_name };
+        switch (com.opcode) {
+            case OPCODE::ADD_R_RM:     
+            case OPCODE::SUB_R_RM:     
+            case OPCODE::CMP_R_RM:     
+            case OPCODE::MOV_R_RM: {
+                std::string strRm;
+                switch (com.mode) {
+                    case MODE::M: {
+                        strRm += '[';
+                        if ((REG_FIELD)com.rm == REG_FIELD::DIRECT_ADDRESS) {
+                            strRm += std::to_string(com.data);
+                        }
+                        else {
+                            strRm += str_mem_arr[com.rm];
+                        }
+                        strRm += ']';
+                    }
+                    break;
+                    case MODE::M8: {
+                        strRm += '[';
+                        strRm += str_mem_arr[com.rm];
+                        auto intStr { std::to_string(com.data) };
+                        if (intStr != "0") {
+                            strRm += " + ";
+                            strRm += intStr;
+                        }
+                        strRm += ']';
+                    }
+                    break;
+                    case MODE::M16: {
+                        strRm += '[';
+                        strRm += str_mem_arr[com.rm];
+                        strRm += " + ";
+                        strRm += std::to_string(com.data);
+                        strRm += ']';
+                    }
+                    break;
+                    case MODE::R: { // where can be check for not writing wide to low or high, but right now not take respons.
+                        if (com.isWide) {
+                            strRm = str_wreg_arr[com.rm];
+                        }
+                        else {
+                            strRm = str_reg_arr[com.rm];
+                        }
+                    }
+                    break;
+                    default:
+                    Iva::log_error("Not possible happen");
+                    break;
+                }
+
+                std::string strReg;
+                if (com.isWide) {
+                    strReg = str_wreg_arr[com.reg];
+                }
+                else {
+                    strReg = str_reg_arr[com.reg];
+                }
+
+                ready_string += ' ';
+                if (com.spec) {
+                    ready_string += strReg;
+                    ready_string += ", ";
+                    ready_string += strRm;
+                }
+                else {
+                    ready_string += strRm; 
+                    ready_string += ", ";
+                    ready_string += strReg; 
+                }
+            }
+            break;
+            // case OPCODE::SUB_IMM_RM:   
+            // case OPCODE::CMP_IMM_RM:
+            case OPCODE::MOV_IMM_RM:   
+            case OPCODE::ADD_IMM_RM: {
+                std::string strRm;
+                if (com.mode != MODE::R)
+                    strRm += (com.isWide) ? "word " : "byte ";
+
+                switch (com.mode) {
+                    case MODE::M: {
+                        strRm += '[';
+                        if ((REG_FIELD)com.rm == REG_FIELD::DIRECT_ADDRESS) {
+                            strRm += std::to_string(com.data);
+                        }
+                        else {
+                            strRm += str_mem_arr[com.rm];
+                        }
+                        strRm += ']';
+                    }
+                    break;
+                    case MODE::M8: {
+                        strRm += '[';
+                        strRm += str_mem_arr[com.rm];
+                        auto intStr { std::to_string(com.data) }; // unique scenario
+                        if (intStr != "0") {
+                            strRm += " + ";
+                            strRm += intStr;
+                        }
+                        strRm += ']';
+                    }
+                    break;
+                    case MODE::M16: {
+                        strRm += '[';
+                        strRm += str_mem_arr[com.rm];
+                        strRm += " + ";
+                        strRm += std::to_string(com.data);
+                        strRm += ']';
+                    }
+                    break;
+                    case MODE::R: { // where can be check for not writing wide to low or high, but right now not take respons.
+                        if (com.isWide) {
+                            strRm = str_wreg_arr[com.rm];
+                        }
+                        else {
+                            strRm = str_reg_arr[com.rm];
+                        }
+                    }
+                    break;
+                    default:
+                    Iva::log_error("Not possible happen");
+                    break;
+                }
+
+                std::string strImm;
+                strImm = std::to_string(com.spec);
+
+                if (com.opcode == OPCODE::ADD_IMM_RM) {
+                    switch (com.reg) {
+                        case REG_COM::ADD: {
+                            ready_string = "add";
+                        }
+                        break;
+                        case REG_COM::SUB: {
+                            ready_string = "sub";
+                        }
+                        break;
+                        case REG_COM::CMP: {
+                            ready_string = "cmp";
+                        }
+                        break;
+                        default: {
+                            Iva::log_error("Intruction was not replaced");
+                        }
+                    };
+                }
+                ready_string += ' ';
+                ready_string += strRm; 
+                ready_string += ", ";
+                ready_string += strImm; 
+            } 
+            break;
+            case OPCODE::MOV_IMM_R: {
+                std::string strReg;
+                if (com.isWide) {
+                    strReg = str_wreg_arr[com.reg];
+                }
+                else {
+                    strReg = str_reg_arr[com.reg];
+                }
+                std::string strImm { std::to_string(com.data) };
+                
+                ready_string += ' ';
+                ready_string += strReg;
+                ready_string += ", ";
+                ready_string += strImm;
+            }
+            break;
+            case OPCODE::ADD_IMM_ACML: 
+            case OPCODE::SUB_IMM_ACML: 
+            case OPCODE::CMP_IMM_ACML: {
+                std::string strReg;
+                if (com.isWide) {
+                    strReg = str_wreg_arr[(decltype(str_wreg_arr.size()))REG_FIELD::AX];
+                }
+                else {
+                    strReg = str_reg_arr[(decltype(str_wreg_arr.size()))REG_FIELD::AL];
+                }
+                std::string strAcml { std::to_string(com.data) };
+
+                ready_string += ' ';
+                ready_string += strReg;
+                ready_string += ", ";
+                ready_string += strAcml;
+            }
+            break;
+            case OPCODE::RET_JNE_JNZ:
+            case OPCODE::RET_JE_JZ:
+            case OPCODE::RET_JL_JNGE:
+            case OPCODE::RET_JLE_JNG:
+            case OPCODE::RET_JB_JNAE:
+            case OPCODE::RET_JBE_JNA:
+            case OPCODE::RET_JP_JPE:
+            case OPCODE::RET_JO:
+            case OPCODE::RET_JS:
+            case OPCODE::RET_JNL_JGE:
+            case OPCODE::RET_JNLE_JG:
+            case OPCODE::RET_JNB_JAE:
+            case OPCODE::RET_JNBE_JA:
+            case OPCODE::RET_JNP_JPO:
+            case OPCODE::RET_JNO:
+            case OPCODE::RET_JNS:
+            case OPCODE::RET_LOOP:
+            case OPCODE::RET_JCXZ:
+            case OPCODE::RET_LOOPZ_LOOPE:
+            case OPCODE::RET_LOOPNZ_LOOPNE: {
+                ready_string += ' ';
+                ready_string += "label_";
+                ready_string += std::to_string(com.spec);
+            }
+            break;
+            break;
+            default: {
+                Iva::log_error("Unknown opcode");
+            }
+        };
+        strComs += ready_string;
+        strComs += '\n';
+    }
+    return strComs;
+}
+
+void opcode_pattern_mode_1_asm(const int8_t*& buf, AsmCommand& com) {
     MODE mode {};
     int8_t reg {};
     int8_t rm {};
-    uint8_t opcode { advance_get_byte(buf) };
+    int8_t opcode { advance_get_byte(buf) };
     bool isWide { bool(opcode & 0b1) }; 
     bool isRegDest { bool(opcode & 0b10) }; 
     get_mode_reg_rm(advance_get_byte(buf), mode, reg, rm);
 
-    std::string strRm;
+    int16_t data{0};
     switch (mode) {
         case MODE::M: {
-            strRm += '[';
             if ((REG_FIELD)rm == REG_FIELD::DIRECT_ADDRESS) {
-                strRm += std::to_string(advance_get_2_bytes(buf));
+                data = advance_get_2_bytes(buf);
             }
-            else {
-                strRm += str_mem_arr[rm];
-            }
-            strRm += ']';
         }
         break;
         case MODE::M8: {
-            strRm += '[';
-            strRm += str_mem_arr[rm];
-            auto intStr { std::to_string(advance_get_byte(buf)) }; // unique scenario
-            if (intStr != "0") {
-                strRm += " + ";
-                strRm += intStr;
-            }
-            strRm += ']';
+            data = advance_get_byte(buf);
         }
         break;
         case MODE::M16: {
-            strRm += '[';
-            strRm += str_mem_arr[rm];
-            strRm += " + ";
-            strRm += std::to_string(advance_get_2_bytes(buf));
-            strRm += ']';
+            data= advance_get_2_bytes(buf);
         }
         break;
-        case MODE::R: { // where can be check for not writing wide to low or high, but right now not take respons.
-            if (isWide) {
-                strRm = str_wreg_arr[rm];
-            }
-            else {
-                strRm = str_reg_arr[rm];
-            }
+        case MODE::R: {
         }
         break;
         default:
@@ -107,184 +422,40 @@ DEF_FUN_OPCODE(RM_TO_FROM_R) {
         break;
     }
 
-    std::string strReg;
-    if (isWide) {
-        strReg = str_wreg_arr[reg];
-    }
-    else {
-        strReg = str_reg_arr[reg];
-    }
-
-    std::string ready_string("mov");
-    ready_string += ' ';
-    if (isRegDest) {
-        ready_string += strReg;
-        ready_string += ", ";
-        ready_string += strRm;
-    }
-    else {
-        ready_string += strRm; 
-        ready_string += ", ";
-        ready_string += strReg; 
-    }
-    return ready_string;
+    com.mode = mode;
+    com.data = data;
+    com.reg = reg;
+    com.rm =  rm;
+    com.isWide = isWide;
+    com.spec = isRegDest;
 }
 
-DEF_FUN_OPCODE(IMM_TO_REG) {
-    int8_t reg {};
-    uint8_t opcode { advance_get_byte(buf) };
-    reg = opcode & 0b111;
-    bool isWide { bool(opcode & 0b1000) };
-
-    std::string strReg;
-    std::string strImm;
-    if (isWide) {
-        strReg = str_wreg_arr[reg];
-        strImm += std::to_string(advance_get_2_bytes(buf));
-    }
-    else {
-        strReg = str_reg_arr[reg];
-        strImm += std::to_string(advance_get_byte(buf));
-    }
-
-    std::string ready_string("mov");
-    ready_string += ' ';
-    ready_string += strReg;
-    ready_string += ", ";
-    ready_string += strImm;
-    return ready_string;
-}
-
-std::string opcode_pattern_mode_1(int8_t*& buf, const char& inst_str) {
+void opcode_pattern_mode_2_asm(const int8_t*& buf, AsmCommand& com) {
     MODE mode {};
     int8_t reg {};
     int8_t rm {};
-    uint8_t opcode { advance_get_byte(buf) };
-    bool isWide { bool(opcode & 0b1) }; 
-    bool isRegDest { bool(opcode & 0b10) }; 
-    get_mode_reg_rm(advance_get_byte(buf), mode, reg, rm);
-
-    std::string strRm;
-    switch (mode) {
-        case MODE::M: {
-            strRm += '[';
-            if ((REG_FIELD)rm == REG_FIELD::DIRECT_ADDRESS) {
-                strRm += std::to_string(advance_get_2_bytes(buf));
-            }
-            else {
-                strRm += str_mem_arr[rm];
-            }
-            strRm += ']';
-        }
-        break;
-        case MODE::M8: {
-            strRm += '[';
-            strRm += str_mem_arr[rm];
-            auto intStr { std::to_string(advance_get_byte(buf)) }; // unique scenario
-            if (intStr != "0") {
-                strRm += " + ";
-                strRm += intStr;
-            }
-            strRm += ']';
-        }
-        break;
-        case MODE::M16: {
-            strRm += '[';
-            strRm += str_mem_arr[rm];
-            strRm += " + ";
-            strRm += std::to_string(advance_get_2_bytes(buf));
-            strRm += ']';
-        }
-        break;
-        case MODE::R: { // where can be check for not writing wide to low or high, but right now not take respons.
-            if (isWide) {
-                strRm = str_wreg_arr[rm];
-            }
-            else {
-                strRm = str_reg_arr[rm];
-            }
-        }
-        break;
-        default:
-        Iva::log_error("Not possible happen");
-        break;
-    }
-
-    std::string strReg;
-    if (isWide) {
-        strReg = str_wreg_arr[reg];
-    }
-    else {
-        strReg = str_reg_arr[reg];
-    }
-
-    std::string ready_string(&inst_str);
-    ready_string += ' ';
-    if (isRegDest) {
-        ready_string += strReg;
-        ready_string += ", ";
-        ready_string += strRm;
-    }
-    else {
-        ready_string += strRm; 
-        ready_string += ", ";
-        ready_string += strReg; 
-    }
-    return ready_string;
-}
-
-std::string opcode_pattern_mode_2(int8_t*& buf, const char& inst_str) {
-    MODE mode {};
-    int8_t reg {};
-    int8_t rm {};
-    uint8_t opcode { advance_get_byte(buf) };
+    int8_t opcode { advance_get_byte(buf) };
     bool isWide { bool(opcode & 0b1) }; 
     bool isSign { bool(opcode & 0b10) };
     get_mode_reg_rm(advance_get_byte(buf), mode, reg, rm);
 
-    std::string strRm;
-
-    if (mode != MODE::R)
-        strRm += (isWide) ? "word " : "byte ";
-
+    int16_t data{0};
     switch (mode) {
         case MODE::M: {
-            strRm += '[';
             if ((REG_FIELD)rm == REG_FIELD::DIRECT_ADDRESS) {
-                strRm += std::to_string(advance_get_2_bytes(buf));
+                data = advance_get_2_bytes(buf);
             }
-            else {
-                strRm += str_mem_arr[rm];
-            }
-            strRm += ']';
         }
         break;
         case MODE::M8: {
-            strRm += '[';
-            strRm += str_mem_arr[rm];
-            auto intStr { std::to_string(advance_get_byte(buf)) }; // unique scenario
-            if (intStr != "0") {
-                strRm += " + ";
-                strRm += intStr;
-            }
-            strRm += ']';
+            data= advance_get_byte(buf);
         }
         break;
         case MODE::M16: {
-            strRm += '[';
-            strRm += str_mem_arr[rm];
-            strRm += " + ";
-            strRm += std::to_string(advance_get_2_bytes(buf));
-            strRm += ']';
+            data = advance_get_2_bytes(buf);
         }
         break;
-        case MODE::R: { // where can be check for not writing wide to low or high, but right now not take respons.
-            if (isWide) {
-                strRm = str_wreg_arr[rm];
-            }
-            else {
-                strRm = str_reg_arr[rm];
-            }
+        case MODE::R: {
         }
         break;
         default:
@@ -292,7 +463,6 @@ std::string opcode_pattern_mode_2(int8_t*& buf, const char& inst_str) {
         break;
     }
 
-    std::string strImm;
     int16_t immediate {};
     if (isWide && !isSign) {
         immediate = advance_get_2_bytes(buf);
@@ -300,72 +470,51 @@ std::string opcode_pattern_mode_2(int8_t*& buf, const char& inst_str) {
     else {
         immediate = advance_get_byte(buf);
     }
-    strImm = std::to_string(immediate);
 
-
-    std::string ready_string(&inst_str);
-    ready_string += ' ';
-    ready_string += strRm; 
-    ready_string += ", ";
-    ready_string += strImm; 
-    // if (isRegDest) {
-    //     ready_string += strReg;
-    //     ready_string += ", ";
-    //     ready_string += strRm;
-    // }
-    // else {
-    //     ready_string += strRm; 
-    //     ready_string += ", ";
-    //     ready_string += strReg; 
-    // }
-    return ready_string;
+    com.mode = mode;
+    com.data = data;
+    com.reg = reg;
+    com.rm =  rm;
+    com.isWide = isWide;
+    com.spec = immediate;
 }
 
-std::string opcode_pattern_mode_3(int8_t*& buf, const char& inst_str) {
+void opcode_pattern_mode_3_asm(const int8_t*& buf, AsmCommand& com) {
     int8_t reg {};
-    uint8_t opcode { advance_get_byte(buf) };
+    int8_t opcode { advance_get_byte(buf) };
     reg = opcode & 0b111;
     bool isWide { bool(opcode & 0b1000) };
 
-    std::string strReg;
-    std::string strImm;
+    int16_t data{0};
     if (isWide) {
-        strReg = str_wreg_arr[reg];
-        strImm += std::to_string(advance_get_2_bytes(buf));
+        data = advance_get_2_bytes(buf);
     }
     else {
-        strReg = str_reg_arr[reg];
-        strImm += std::to_string(advance_get_byte(buf));
+        data = advance_get_byte(buf);
     }
 
-    std::string ready_string(&inst_str);
-    ready_string += ' ';
-    ready_string += strReg;
-    ready_string += ", ";
-    ready_string += strImm;
-    return ready_string;
+    com.data = data;
+    com.reg = reg;
+    com.isWide = isWide;
 }
-
-std::string opcode_pattern_mode_4(int8_t*& buf, const char& inst_str) {
-    int8_t reg {};
-    uint8_t opcode { advance_get_byte(buf) };
+void opcode_pattern_mode_4_asm(const int8_t*& buf, AsmCommand& com) {
+    int8_t opcode { advance_get_byte(buf) };
     bool isWide { bool(opcode & 0b1) };
 
-    std::string strReg;
-    std::string strAcml;
+    int16_t data{0};
     if (isWide) {
-        strReg = str_wreg_arr[(decltype(str_wreg_arr.size()))REG_FIELD::AX];
-        strAcml += std::to_string(advance_get_2_bytes(buf));
+        data = advance_get_2_bytes(buf);
     }
     else {
-        strReg = str_reg_arr[(decltype(str_wreg_arr.size()))REG_FIELD::AL];
-        strAcml += std::to_string(advance_get_byte(buf));
+        data = advance_get_byte(buf);
     }
 
-    std::string ready_string(&inst_str);
-    ready_string += ' ';
-    ready_string += strReg;
-    ready_string += ", ";
-    ready_string += strAcml;
-    return ready_string;
+    com.data = data;
+    com.reg = (decltype(com.reg))REG_FIELD::AL;
+    com.isWide = isWide;
+}
+void opcode_pattern_one_byte_asm(const int8_t*& buf, AsmCommand& com) {
+    advance_get_byte(buf);
+
+    com.data = advance_get_byte(buf);
 }

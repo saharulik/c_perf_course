@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
+#include <unordered_set>
 
 enum class OPCODE : uint8_t {
   MOV_R_RM     = 0b10001000,
@@ -20,6 +22,29 @@ enum class OPCODE : uint8_t {
   CMP_IMM_RM   = ADD_IMM_RM,
   CMP_IMM_ACML = 0b00111100,
 
+  RET_JE_JZ   = 0b01110100,
+  RET_JL_JNGE = 0b01111100,
+  RET_JLE_JNG = 0b01111110,
+  RET_JB_JNAE = 0b01110010,
+  RET_JBE_JNA = 0b01110110,
+  RET_JP_JPE  = 0b01111010,
+  RET_JO      = 0b01110000,
+  RET_JS      = 0b01111000,
+  RET_JNE_JNZ = 0b01110101,
+  RET_JNL_JGE = 0b01111101,
+  RET_JNLE_JG = 0b01111111,
+  RET_JNB_JAE = 0b01110011,
+  RET_JNBE_JA = 0b01110111,
+  RET_JNP_JPO = 0b01111011,
+  RET_JNO     = 0b01110001,
+  RET_JNS     = 0b01111001,
+  RET_LOOP    = 0b11100010,
+  RET_JCXZ    = 0b11100011,
+
+  RET_LOOPZ_LOOPE   = 0b11100001,
+  RET_LOOPNZ_LOOPNE = 0b11100000,
+
+  LABEL        = 0b11111110,
   MAX = 8
 };
 
@@ -28,6 +53,12 @@ enum class MODE : int8_t {
     M8  = 0b01,
     M16 = 0b10,
     R   = 0b11,
+};
+
+enum REG_COM : int8_t {
+    ADD = 0b000,
+    SUB = 0b101,
+    CMP = 0b111
 };
 
 enum class REG_FIELD : int8_t {
@@ -59,12 +90,29 @@ enum class REG_FIELD : int8_t {
     Max = _BX + 1
 };
 
-#define DEF_FUN_OPCODE(opcode_name) std::string get##opcode_name (int8_t*& buf)
+struct AsmCommand {
+  OPCODE opcode;
+  MODE mode;
+  int16_t data;
+  int8_t reg;
+  int8_t rm;
+  bool isWide;
+  int16_t spec;
+};
 
-DEF_FUN_OPCODE(RM_TO_FROM_R);
-DEF_FUN_OPCODE(IMM_TO_REG);
+struct Disassembler {
+  std::vector<AsmCommand> list_coms;
+  std::unordered_set<decltype(list_coms.size())> postIns;
 
-std::string opcode_pattern_mode_1(int8_t*& buf, const char& inst_str);
-std::string opcode_pattern_mode_2(int8_t*& buf, const char& inst_str);
-std::string opcode_pattern_mode_3(int8_t*& buf, const char& inst_str);
-std::string opcode_pattern_mode_4(int8_t*& buf, const char& inst_str);
+  void disassem(const int8_t& buf, const size_t buf_size);
+  void preprocess();
+  std::string getAsmCode();
+};
+
+void get_mode_reg_rm(const char byte, MODE& mode, int8_t& reg, int8_t& rm);
+
+std::string opcode_pattern_mode_1(const int8_t*& buf, const char& inst_str);
+std::string opcode_pattern_mode_2(const int8_t*& buf, const char& inst_str);
+std::string opcode_pattern_mode_3(const int8_t*& buf, const char& inst_str);
+std::string opcode_pattern_mode_4(const int8_t*& buf, const char& inst_str);
+std::string opcode_pattern_one_byte(const int8_t*& buf, const char& inst_str);
