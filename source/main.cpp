@@ -63,6 +63,7 @@ int main(int argc, char* argv[]) {
   {
     Disassembler conv;
     conv.disassem(*file_buffer.data(), file_buffer.size());
+    conv.proc_memory_table();
     conv.preprocess();
     auto str = conv.getAsmCode();
     

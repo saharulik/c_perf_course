@@ -118,6 +118,115 @@ void Disassembler::disassem(const int8_t& buf, const size_t buf_size) {
   }
 }
 
+void Disassembler::proc_memory_table() {
+
+  for (auto&& com : list_coms) {
+    MemState mem;
+    decltype(AsmCommand::data)* dest;
+    decltype(AsmCommand::data)  src;
+
+    if (com.opcode == OPCODE::MOV_IMM_R) {
+        dest = &memory[(REG_FIELD)com.reg];
+        src  = com.data;
+    }
+    else if (com.opcode == OPCODE::ADD_IMM_RM) {
+        dest = &memory[(REG_FIELD)com.rm];
+        src  = com.spec; 
+    }
+    else {
+        dest = &memory[(REG_FIELD)com.rm];
+        src  = memory[(REG_FIELD)com.reg];
+    }
+
+    mem.prev.memcell = *dest;
+    mem.prev.ZF = ZF;
+    mem.prev.SF = SF;
+
+
+    OPERATION oper;
+    switch (com.opcode) {
+        case OPCODE::MOV_R_RM:
+        case OPCODE::MOV_IMM_R: {
+            oper = OPERATION::MOVE;
+        }
+        break;
+        case OPCODE::CMP_R_RM: {
+            oper = OPERATION::CMP;
+        }
+        break;
+        case OPCODE::SUB_R_RM: {
+            oper = OPERATION::SUB;
+        }
+        break;
+        // case OPCODE::SUB_IMM_RM:
+        case OPCODE::ADD_IMM_RM: {
+
+            switch (com.reg) {
+                case REG_COM::ADD: {
+                    oper = OPERATION::ADD;
+                }
+                break;
+                case REG_COM::SUB: {
+                    oper = OPERATION::SUB;
+                }
+                break;
+                case REG_COM::CMP: {
+                    oper = OPERATION::CMP;
+                }
+                break;
+                default: {
+                    Iva::log_error("Intruction was not replaced");
+                }
+            };
+        }
+        break;
+        default: {
+            Iva::log_error("Unknown opcode");
+        }
+    };
+        
+
+    if (oper == OPERATION::MOVE) {
+        mem.next.memcell = src;
+    }
+    else {
+        if (oper == OPERATION::SUB) {
+            mem.next.memcell = mem.prev.memcell - src;
+        }
+        else if (oper == OPERATION::ADD) {
+            mem.next.memcell = mem.prev.memcell + src;
+        }
+        else if (oper == OPERATION::CMP) {
+            mem.next.memcell = mem.prev.memcell - src;
+        }
+
+        if (mem.next.memcell == 0) {
+            ZF = true;
+        }
+        else {
+            ZF = false;
+        }
+
+        if (mem.next.memcell & 0x8000) {
+            SF = true;
+        }
+        else {
+            SF = false;
+        }
+
+        if (oper == OPERATION::CMP) {
+            mem.next.memcell = mem.prev.memcell;
+        }
+    }
+
+    *dest = mem.next.memcell; 
+    mem.next.ZF = ZF;
+    mem.next.SF = SF;
+
+    list_mem.push_back(mem);
+  }
+}
+
 void Disassembler::preprocess() {
     for (decltype(list_coms.size()) i{0}; i < list_coms.size(); i += 1) {
         switch (list_coms[i].opcode) {
@@ -149,11 +258,22 @@ void Disassembler::preprocess() {
     }
 }
 
+std::string getHex16bitStr(uint16_t value) {
+    if (value == 0) {
+        return "0";
+    }
+    std::string hexStr;
+    while (value) {
+        hexStr = std::format("{:x}", (0xF & value)) + hexStr;
+        value >>= 4;
+    }
+    return hexStr;
+}
+
 std::string Disassembler::getAsmCode() {
 
     std::string strComs = "bits 16\n";
     strComs.reserve(list_coms.size());
-    // auto labelIter { postIns.cbegin() };
     for (auto i {0}; i < list_coms.size(); i += 1) {
 
         if (/*labelIter != postIns.cend() && */ postIns.contains(i - 1)) {
@@ -166,6 +286,7 @@ std::string Disassembler::getAsmCode() {
 
         auto& com = list_coms[i];
         std::string ready_string { opcode_map[com.opcode].opcode_name };
+        std::string dest;
         switch (com.opcode) {
             case OPCODE::ADD_R_RM:     
             case OPCODE::SUB_R_RM:     
@@ -226,63 +347,67 @@ std::string Disassembler::getAsmCode() {
                 }
 
                 ready_string += ' ';
+                std::string src;
                 if (com.spec) {
-                    ready_string += strReg;
-                    ready_string += ", ";
-                    ready_string += strRm;
+                    dest = strReg;
+                    src  = strRm;
                 }
                 else {
-                    ready_string += strRm; 
-                    ready_string += ", ";
-                    ready_string += strReg; 
+                    dest = strRm;
+                    src  = strReg;
                 }
+
+                ready_string += dest; 
+                ready_string += ", ";
+                ready_string += src; 
+
             }
             break;
             // case OPCODE::SUB_IMM_RM:   
             // case OPCODE::CMP_IMM_RM:
             case OPCODE::MOV_IMM_RM:   
             case OPCODE::ADD_IMM_RM: {
-                std::string strRm;
+                // std::string dest;
                 if (com.mode != MODE::R)
-                    strRm += (com.isWide) ? "word " : "byte ";
+                    dest += (com.isWide) ? "word " : "byte ";
 
                 switch (com.mode) {
                     case MODE::M: {
-                        strRm += '[';
+                        dest += '[';
                         if ((REG_FIELD)com.rm == REG_FIELD::DIRECT_ADDRESS) {
-                            strRm += std::to_string(com.data);
+                            dest += std::to_string(com.data);
                         }
                         else {
-                            strRm += str_mem_arr[com.rm];
+                            dest += str_mem_arr[com.rm];
                         }
-                        strRm += ']';
+                        dest += ']';
                     }
                     break;
                     case MODE::M8: {
-                        strRm += '[';
-                        strRm += str_mem_arr[com.rm];
+                        dest += '[';
+                        dest += str_mem_arr[com.rm];
                         auto intStr { std::to_string(com.data) }; // unique scenario
                         if (intStr != "0") {
-                            strRm += " + ";
-                            strRm += intStr;
+                            dest += " + ";
+                            dest += intStr;
                         }
-                        strRm += ']';
+                        dest += ']';
                     }
                     break;
                     case MODE::M16: {
-                        strRm += '[';
-                        strRm += str_mem_arr[com.rm];
-                        strRm += " + ";
-                        strRm += std::to_string(com.data);
-                        strRm += ']';
+                        dest += '[';
+                        dest += str_mem_arr[com.rm];
+                        dest += " + ";
+                        dest += std::to_string(com.data);
+                        dest += ']';
                     }
                     break;
                     case MODE::R: { // where can be check for not writing wide to low or high, but right now not take respons.
                         if (com.isWide) {
-                            strRm = str_wreg_arr[com.rm];
+                            dest = str_wreg_arr[com.rm];
                         }
                         else {
-                            strRm = str_reg_arr[com.rm];
+                            dest = str_reg_arr[com.rm];
                         }
                     }
                     break;
@@ -314,23 +439,22 @@ std::string Disassembler::getAsmCode() {
                     };
                 }
                 ready_string += ' ';
-                ready_string += strRm; 
+                ready_string += dest; 
                 ready_string += ", ";
                 ready_string += strImm; 
             } 
             break;
             case OPCODE::MOV_IMM_R: {
-                std::string strReg;
                 if (com.isWide) {
-                    strReg = str_wreg_arr[com.reg];
+                    dest = str_wreg_arr[com.reg];
                 }
                 else {
-                    strReg = str_reg_arr[com.reg];
+                    dest = str_reg_arr[com.reg];
                 }
                 std::string strImm { std::to_string(com.data) };
                 
                 ready_string += ' ';
-                ready_string += strReg;
+                ready_string += dest;
                 ready_string += ", ";
                 ready_string += strImm;
             }
@@ -384,8 +508,80 @@ std::string Disassembler::getAsmCode() {
             }
         };
         strComs += ready_string;
+
+        strComs += " ;";
+        // Add memory dump
+        {
+            if (list_mem[i].prev.memcell != list_mem[i].next.memcell) {
+            strComs += " ";
+            strComs += dest;
+            strComs += ':';
+            strComs += "0x";
+            strComs += getHex16bitStr(list_mem[i].prev.memcell);
+            strComs += "->";
+            strComs += "0x";
+            strComs += getHex16bitStr(list_mem[i].next.memcell);
+            }
+        }
+
+        // Flags
+        {
+            std::string strFlags;
+            if (list_mem[i].prev.ZF != list_mem[i].next.ZF) {
+
+                if (list_mem[i].prev.ZF) {
+                    strFlags += "Z";
+                }
+                strFlags += "->";
+                if (list_mem[i].next.ZF) {
+                    strFlags += "Z";
+                } 
+            }
+            if (list_mem[i].prev.SF != list_mem[i].next.SF) {
+
+                if (list_mem[i].prev.SF) {
+                    strFlags += "S";
+                }
+                strFlags += "->";
+                if (list_mem[i].next.SF) {
+                    strFlags += "S";
+                }
+            }
+
+            if (!strFlags.empty()) {
+                strComs += " flags:";
+                strComs += strFlags;
+            }
+        }
+
         strComs += '\n';
     }
+
+    strComs += "\n; Final registers:\n"; // TODO Complete formatting for final registers
+    for (decltype(memory.size()) i {0}; i < memory.size(); i += 1) { // Rethink iteration, really stupid
+        auto data { memory[(REG_FIELD)i] };
+        if (data) {
+            strComs += std::format(";{:>6}", str_wreg_arr[i]);
+            strComs += ": 0x";
+            strComs += getHex16bitStr(data);
+            strComs += " (";
+            strComs += std::to_string(data);
+            strComs += ")\n";
+        }
+    }
+
+    std::string flagsStr;
+    if (ZF) {
+        flagsStr += 'Z';
+    }
+    else if (SF) {
+        flagsStr += 'S';
+    }
+    if (!flagsStr.empty()) {
+        strComs += "; flags: ";
+        strComs += flagsStr;
+    }
+
     return strComs;
 }
 
@@ -448,7 +644,7 @@ void opcode_pattern_mode_2_asm(const int8_t*& buf, AsmCommand& com) {
         }
         break;
         case MODE::M8: {
-            data= advance_get_byte(buf);
+            data = advance_get_byte(buf);
         }
         break;
         case MODE::M16: {

@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include <unordered_set>
+#include <unordered_map>
 
 enum class OPCODE : uint8_t {
   MOV_R_RM     = 0b10001000,
@@ -43,9 +44,14 @@ enum class OPCODE : uint8_t {
 
   RET_LOOPZ_LOOPE   = 0b11100001,
   RET_LOOPNZ_LOOPNE = 0b11100000,
-
-  LABEL        = 0b11111110,
   MAX = 8
+};
+
+enum class OPERATION {
+  MOVE,
+  ADD,
+  SUB,
+  CMP
 };
 
 enum class MODE : int8_t {
@@ -100,11 +106,38 @@ struct AsmCommand {
   int16_t spec;
 };
 
+struct MemState {
+
+  struct Snapshot {
+    decltype(AsmCommand::data) memcell;
+    bool ZF;  
+    bool SF;  
+  };
+
+  Snapshot prev;
+  Snapshot next;
+};
+
 struct Disassembler {
   std::vector<AsmCommand> list_coms;
+  std::vector<MemState> list_mem;
   std::unordered_set<decltype(list_coms.size())> postIns;
 
+  std::unordered_map<REG_FIELD, decltype(AsmCommand::data)> memory {
+    { REG_FIELD::AX, { 0x0 } },
+    { REG_FIELD::CX, { 0x0 } },
+    { REG_FIELD::DX, { 0x0 } },
+    { REG_FIELD::BX, { 0x0 } },
+    { REG_FIELD::SP, { 0x0 } },
+    { REG_FIELD::BP, { 0x0 } },
+    { REG_FIELD::SI, { 0x0 } },
+    { REG_FIELD::DI, { 0x0 } },
+  };
+  bool ZF { false };
+  bool SF { false }; 
+
   void disassem(const int8_t& buf, const size_t buf_size);
+  void proc_memory_table();
   void preprocess();
   std::string getAsmCode();
 };
