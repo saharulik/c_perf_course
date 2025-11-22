@@ -3,6 +3,7 @@
 #include <array>
 #include <functional>
 #include "library/log.h"
+#include <format>
 
 const std::array<const char *, static_cast<size_t>(REG_FIELD::Max)> str_reg_arr {
     "al",
@@ -110,7 +111,9 @@ void Disassembler::disassem(const int8_t& buf, const size_t buf_size) {
       if (opcode_map.count((OPCODE)opcode)) {
         AsmCommand asm_com;
         asm_com.opcode = (OPCODE)opcode;
+        auto prev = buff;
         opcode_map[(OPCODE)opcode].func(buff, asm_com);
+        list_ip.push_back(int16_t(buff - prev));
         list_coms.push_back(asm_com);
         break;
       }
@@ -120,7 +123,8 @@ void Disassembler::disassem(const int8_t& buf, const size_t buf_size) {
 
 void Disassembler::proc_memory_table() {
 
-  for (auto&& com : list_coms) {
+  for (decltype(list_coms.size()) i = 0; i < list_coms.size(); i += 1) {
+    auto&& com = list_coms[i];
     MemState mem;
     decltype(AsmCommand::data)* dest;
     decltype(AsmCommand::data)  src;
@@ -141,7 +145,7 @@ void Disassembler::proc_memory_table() {
     mem.prev.memcell = *dest;
     mem.prev.ZF = ZF;
     mem.prev.SF = SF;
-
+    mem.prev.ipcell = IP;
 
     OPERATION oper;
     switch (com.opcode) {
@@ -218,10 +222,12 @@ void Disassembler::proc_memory_table() {
             mem.next.memcell = mem.prev.memcell;
         }
     }
+    IP = list_ip[i];
 
     *dest = mem.next.memcell; 
     mem.next.ZF = ZF;
     mem.next.SF = SF;
+    mem.next.ipcell = IP;
 
     list_mem.push_back(mem);
   }
@@ -268,6 +274,27 @@ std::string getHex16bitStr(uint16_t value) {
         value >>= 4;
     }
     return hexStr;
+}
+
+std::string printCell(const std::string& regName, decltype(AsmCommand::data) prev, decltype(AsmCommand::data) next) {
+    std::string strComs = regName;
+    strComs += ':';
+    strComs += "0x";
+    strComs += getHex16bitStr(prev);
+    strComs += "->";
+    strComs += "0x";
+    strComs += getHex16bitStr(next);
+    return strComs;
+}
+
+std::string printReg(const std::string& regName, decltype(AsmCommand::data) data) {
+    std::string strComs = std::format(";{:>6}", regName);
+    strComs += ": 0x";
+    strComs += getHex16bitStr(data);
+    strComs += " (";
+    strComs += std::to_string(data);
+    strComs += ")\n";
+    return strComs;
 }
 
 std::string Disassembler::getAsmCode() {
@@ -513,14 +540,8 @@ std::string Disassembler::getAsmCode() {
         // Add memory dump
         {
             if (list_mem[i].prev.memcell != list_mem[i].next.memcell) {
-            strComs += " ";
-            strComs += dest;
-            strComs += ':';
-            strComs += "0x";
-            strComs += getHex16bitStr(list_mem[i].prev.memcell);
-            strComs += "->";
-            strComs += "0x";
-            strComs += getHex16bitStr(list_mem[i].next.memcell);
+                strComs += " ";
+                strComs += printCell(dest, list_mem[i].prev.memcell, list_mem[i].next.memcell);
             }
         }
 
@@ -554,6 +575,11 @@ std::string Disassembler::getAsmCode() {
             }
         }
 
+        // IP
+        {
+            strComs = printCell("ip", list_mem[i].prev.ipcell, list_mem[i].next.ipcell);
+        }
+
         strComs += '\n';
     }
 
@@ -561,14 +587,11 @@ std::string Disassembler::getAsmCode() {
     for (decltype(memory.size()) i {0}; i < memory.size(); i += 1) { // Rethink iteration, really stupid
         auto data { memory[(REG_FIELD)i] };
         if (data) {
-            strComs += std::format(";{:>6}", str_wreg_arr[i]);
-            strComs += ": 0x";
-            strComs += getHex16bitStr(data);
-            strComs += " (";
-            strComs += std::to_string(data);
-            strComs += ")\n";
+            strComs += printReg(str_wreg_arr[i], data);
         }
     }
+    printReg("IP", IP);
+
 
     std::string flagsStr;
     if (ZF) {

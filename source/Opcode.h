@@ -111,7 +111,8 @@ struct MemState {
   struct Snapshot {
     decltype(AsmCommand::data) memcell;
     bool ZF;  
-    bool SF;  
+    bool SF;
+    decltype(AsmCommand::data) ipcell;
   };
 
   Snapshot prev;
@@ -121,6 +122,7 @@ struct MemState {
 struct Disassembler {
   std::vector<AsmCommand> list_coms;
   std::vector<MemState> list_mem;
+  std::vector<decltype(AsmCommand::data)> list_ip;
   std::unordered_set<decltype(list_coms.size())> postIns;
 
   std::unordered_map<REG_FIELD, decltype(AsmCommand::data)> memory {
@@ -134,7 +136,8 @@ struct Disassembler {
     { REG_FIELD::DI, { 0x0 } },
   };
   bool ZF { false };
-  bool SF { false }; 
+  bool SF { false };
+  decltype(AsmCommand::data) IP { 0x0 };
 
   void disassem(const int8_t& buf, const size_t buf_size);
   void proc_memory_table();
