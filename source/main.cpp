@@ -12,8 +12,14 @@
 
 int main() {
 
-  std::string file_buffer;
-  std::cin >> file_buffer;
+  std::vector<int8_t> file_buffer;
+
+  {
+    std::cin.seekg(0, std::ios_base::end);
+    file_buffer.resize(std::cin.tellg());
+    std::cin.seekg(0);
+    std::cin.read((char*)file_buffer.data(), file_buffer.size());
+  }
 
   // view in binary
   #if 1 // TODO(IS) think about refactor for debug info
@@ -26,13 +32,22 @@ int main() {
 
   #if 1
   Disassembler conv;
-  conv.disassem(*file_buffer.data(), file_buffer.size());
+  conv.disassem(file_buffer.data(), file_buffer.data() + file_buffer.size());
   conv.proc_memory_table();
   conv.preprocess();
   auto str = conv.getAsmCode();
   
   std::cout << str.c_str();
-  #endif;
+  #endif
+
+  std::vector<AsmCommand> asmComs;
+  for (const auto* iter = file_buffer.data(); iter != file_buffer.data() + file_buffer.size();) {
+    AsmCommand asmCom;
+    iter = disassem(iter, asmCom);
+    asmComs.push_back(asmCom);
+  }
+
+  // get_mem_states()
 
   return 0;
 }

@@ -1,4 +1,5 @@
 #include "Opcode.h"
+#include <cstddef>
 #include <unordered_map>
 #include <array>
 #include <functional>
@@ -54,18 +55,27 @@ void get_mode_reg_rm(const char byte, MODE& mode, int8_t& reg, int8_t& rm) {
     rm = uint8_t(byte) & 0b111;
 }
 
+#if 0
 void opcode_pattern_mode_1_asm(const int8_t*& buf, AsmCommand& com);
 void opcode_pattern_mode_2_asm(const int8_t*& buf, AsmCommand& com);
 void opcode_pattern_mode_3_asm(const int8_t*& buf, AsmCommand& com);
 void opcode_pattern_mode_4_asm(const int8_t*& buf, AsmCommand& com);
 void opcode_pattern_one_byte_asm(const int8_t*& buf, AsmCommand& com);
 
+#endif
+
+ptrdiff_t opcode_pattern_mode_1_asm(const int8_t* buf, AsmCommand& com);
+ptrdiff_t opcode_pattern_mode_2_asm(const int8_t* buf, AsmCommand& com);
+ptrdiff_t opcode_pattern_mode_3_asm(const int8_t* buf, AsmCommand& com);
+ptrdiff_t opcode_pattern_mode_4_asm(const int8_t* buf, AsmCommand& com);
+ptrdiff_t opcode_pattern_one_byte_asm(const int8_t* buf, AsmCommand& com);
+
 struct opcode_mapping {
-    std::function<void(const int8_t*& buf, AsmCommand&)> func{};
+    std::function<ptrdiff_t(const int8_t* buf, AsmCommand&)> func{};
     const char* opcode_name = nullptr; 
 };
 
-std::unordered_map<OPCODE, opcode_mapping> opcode_map{
+std::unordered_map<OPCODE, opcode_mapping> opcode_map {
     {OPCODE::MOV_R_RM, {opcode_pattern_mode_1_asm, "mov"}},
     {OPCODE::MOV_IMM_RM, {opcode_pattern_mode_2_asm, "mov"}},
     {OPCODE::MOV_IMM_R, {opcode_pattern_mode_3_asm, "mov"}},
@@ -104,21 +114,33 @@ std::unordered_map<OPCODE, opcode_mapping> opcode_map{
     {OPCODE::RET_LOOPNZ_LOOPNE, {opcode_pattern_one_byte_asm, "loopne"}},
 };
 
-void Disassembler::disassem(const int8_t& buf, const size_t buf_size) {
-  for (const int8_t* buff { &buf }; buff != (&buf + buf_size);) {
-    for (auto i {0}; i < 8; i += 1) {
-      const uint8_t opcode = uint8_t(((uint8_t)0xFF << i) & *buff);
-      if (opcode_map.count((OPCODE)opcode)) {
+void Disassembler::disassem(const int8_t* beg, const int8_t* const end) {
+  while (beg != end) {
+    for (int i = 0; i < 8; i += 1) {
+      const auto opcode = OPCODE(((uint8_t)0xFF << i) & *beg);
+      if (opcode_map.count(opcode)) {
         AsmCommand asm_com;
-        asm_com.opcode = (OPCODE)opcode;
-        auto prev = buff;
-        opcode_map[(OPCODE)opcode].func(buff, asm_com);
-        list_ip.push_back(int16_t(buff - prev));
+        asm_com.opcode = opcode;
+        const auto bytes = opcode_map[opcode].func(beg, asm_com);
+        beg += bytes;
+        list_ip.push_back(int16_t(bytes));
         list_coms.push_back(asm_com);
         break;
       }
     }
+    beg += 1;
   }
+}
+
+const int8_t* disassem(const int8_t* first, AsmCommand& asmCom) {
+  for (int i = 0; i < 8; i += 1) {
+    const auto opcode = OPCODE(((uint8_t)0xFF << i) & *first);
+    if (opcode_map.count(opcode)) {
+      asmCom.opcode = opcode;
+      return (first + opcode_map[opcode].func(first, asmCom));
+    }
+  }
+  return nullptr;
 }
 
 void Disassembler::proc_memory_table() {
@@ -233,6 +255,120 @@ void Disassembler::proc_memory_table() {
   }
 }
 
+#if 0
+void proc_memory_table(std::vector ) {
+
+  for (decltype(list_coms.size()) i = 0; i < list_coms.size(); i += 1) {
+    auto&& com = list_coms[i];
+    MemState mem;
+    decltype(AsmCommand::data)* dest;
+    decltype(AsmCommand::data)  src;
+
+    if (com.opcode == OPCODE::MOV_IMM_R) {
+        dest = &memory[(REG_FIELD)com.reg];
+        src  = com.data;
+    }
+    else if (com.opcode == OPCODE::ADD_IMM_RM) {
+        dest = &memory[(REG_FIELD)com.rm];
+        src  = com.spec; 
+    }
+    else {
+        dest = &memory[(REG_FIELD)com.rm];
+        src  = memory[(REG_FIELD)com.reg];
+    }
+
+    mem.prev.memcell = *dest;
+    mem.prev.ZF = ZF;
+    mem.prev.SF = SF;
+    mem.prev.ipcell = IP;
+
+    OPERATION oper;
+    switch (com.opcode) {
+        case OPCODE::MOV_R_RM:
+        case OPCODE::MOV_IMM_R: {
+            oper = OPERATION::MOVE;
+        }
+        break;
+        case OPCODE::CMP_R_RM: {
+            oper = OPERATION::CMP;
+        }
+        break;
+        case OPCODE::SUB_R_RM: {
+            oper = OPERATION::SUB;
+        }
+        break;
+        // case OPCODE::SUB_IMM_RM:
+        case OPCODE::ADD_IMM_RM: {
+
+            switch (com.reg) {
+                case REG_COM::ADD: {
+                    oper = OPERATION::ADD;
+                }
+                break;
+                case REG_COM::SUB: {
+                    oper = OPERATION::SUB;
+                }
+                break;
+                case REG_COM::CMP: {
+                    oper = OPERATION::CMP;
+                }
+                break;
+                default: {
+                    Iva::log_error("Intruction was not replaced");
+                }
+            };
+        }
+        break;
+        default: {
+            Iva::log_error("Unknown opcode");
+        }
+    };
+        
+
+    if (oper == OPERATION::MOVE) {
+        mem.next.memcell = src;
+    }
+    else {
+        if (oper == OPERATION::SUB) {
+            mem.next.memcell = mem.prev.memcell - src;
+        }
+        else if (oper == OPERATION::ADD) {
+            mem.next.memcell = mem.prev.memcell + src;
+        }
+        else if (oper == OPERATION::CMP) {
+            mem.next.memcell = mem.prev.memcell - src;
+        }
+
+        if (mem.next.memcell == 0) {
+            ZF = true;
+        }
+        else {
+            ZF = false;
+        }
+
+        if (mem.next.memcell & 0x8000) {
+            SF = true;
+        }
+        else {
+            SF = false;
+        }
+
+        if (oper == OPERATION::CMP) {
+            mem.next.memcell = mem.prev.memcell;
+        }
+    }
+    IP = list_ip[i];
+
+    *dest = mem.next.memcell; 
+    mem.next.ZF = ZF;
+    mem.next.SF = SF;
+    mem.next.ipcell = IP;
+
+    list_mem.push_back(mem);
+  }
+}
+#endif
+
 void Disassembler::preprocess() {
     for (decltype(list_coms.size()) i{0}; i < list_coms.size(); i += 1) {
         switch (list_coms[i].opcode) {
@@ -259,6 +395,9 @@ void Disassembler::preprocess() {
                 auto labelInd { i + (list_coms[i].data / 2) };
                 postIns.insert(labelInd);
                 list_coms[i].spec = labelInd;
+            }
+            default: {
+                Iva::log_error("There should not be another opcodes, except jmps");
             }
         };
     }
@@ -301,7 +440,7 @@ std::string Disassembler::getAsmCode() {
 
     std::string strComs = "bits 16\n";
     strComs.reserve(list_coms.size());
-    for (auto i {0}; i < list_coms.size(); i += 1) {
+    for (decltype(list_coms.size()) i = 0; i < list_coms.size(); i += 1) {
 
         if (/*labelIter != postIns.cend() && */ postIns.contains(i - 1)) {
             strComs += "label_";
@@ -608,6 +747,145 @@ std::string Disassembler::getAsmCode() {
     return strComs;
 }
 
+ptrdiff_t opcode_pattern_mode_1_asm(const int8_t* buf, AsmCommand& com) {
+    const auto beg = buf;
+
+    MODE mode;
+    int8_t reg;
+    int8_t rm;
+
+    const int8_t opcode = advance_get_byte(buf);
+    const bool isWide = opcode & 0b1; 
+    const bool isRegDest = opcode & 0b10;
+
+    get_mode_reg_rm(advance_get_byte(buf), mode, reg, rm);
+
+    int16_t data = 0;
+    switch (mode) {
+        case MODE::M: {
+            if ((REG_FIELD)rm == REG_FIELD::DIRECT_ADDRESS) {
+                data = advance_get_2_bytes(buf);
+            }
+        }
+        break;
+        case MODE::M8: {
+            data = advance_get_byte(buf);
+        }
+        break;
+        case MODE::M16: {
+            data = advance_get_2_bytes(buf);
+        }
+        break;
+        case MODE::R: {
+        }
+        break;
+        default:
+            Iva::log_error("Not possible happen");
+        break;
+    }
+
+    com.mode = mode;
+    com.data = data;
+    com.reg = reg;
+    com.rm =  rm;
+    com.isWide = isWide;
+    com.spec = isRegDest;
+
+    return buf - beg;
+}
+
+ptrdiff_t opcode_pattern_mode_2_asm(const int8_t* buf, AsmCommand& com) {
+    const auto beg = buf;
+
+    MODE mode;
+    int8_t reg;
+    int8_t rm;
+
+    const int8_t opcode = advance_get_byte(buf);
+    const bool isWide = opcode & 0b1; 
+    const bool isSign = opcode & 0b10;
+
+    get_mode_reg_rm(advance_get_byte(buf), mode, reg, rm);
+
+    int16_t data = 0;
+    switch (mode) {
+        case MODE::M: {
+            if ((REG_FIELD)rm == REG_FIELD::DIRECT_ADDRESS) {
+                data = advance_get_2_bytes(buf);
+            }
+        }
+        break;
+        case MODE::M8: {
+            data = advance_get_byte(buf);
+        }
+        break;
+        case MODE::M16: {
+            data = advance_get_2_bytes(buf);
+        }
+        break;
+        case MODE::R: {
+        }
+        break;
+        default:
+            Iva::log_error("Not possible happen");
+        break;
+    }
+
+    const int16_t immediate = (isWide && !isSign) ? advance_get_2_bytes(buf) : advance_get_byte(buf);
+
+    com.mode = mode;
+    com.data = data;
+    com.reg = reg;
+    com.rm =  rm;
+    com.isWide = isWide;
+    com.spec = immediate;
+
+    return buf - beg;
+}
+
+ptrdiff_t opcode_pattern_mode_3_asm(const int8_t* buf, AsmCommand& com) {
+    const auto begin = buf;
+
+    const int8_t opcode = advance_get_byte(buf);
+    const int8_t reg = opcode & 0b111;
+    const bool isWide = opcode & 0b1000;
+
+    const int16_t data = (isWide) ? advance_get_2_bytes(buf) : advance_get_byte(buf);
+
+    com.data = data;
+    com.reg = reg;
+    com.isWide = isWide;
+
+    return buf - begin;
+}
+
+ptrdiff_t opcode_pattern_mode_4_asm(const int8_t* buf, AsmCommand& com) {
+    const auto begin = buf;
+
+    const int8_t opcode = advance_get_byte(buf);
+    const bool isWide = opcode & 0b1;
+
+    const int16_t data = (isWide) ? advance_get_2_bytes(buf) : advance_get_byte(buf);
+
+    com.data = data;
+    com.reg = (decltype(com.reg))REG_FIELD::AL;
+    com.isWide = isWide;
+
+    return buf - begin;
+}
+
+ptrdiff_t opcode_pattern_one_byte_asm(const int8_t* buf, AsmCommand& com) {
+    const auto begin = buf;
+
+    advance_get_byte(buf);
+
+    com.data = advance_get_byte(buf);
+
+    return buf - begin;
+}
+
+#if 0
+
 void opcode_pattern_mode_1_asm(const int8_t*& buf, AsmCommand& com) {
     MODE mode {};
     int8_t reg {};
@@ -737,3 +1015,5 @@ void opcode_pattern_one_byte_asm(const int8_t*& buf, AsmCommand& com) {
 
     com.data = advance_get_byte(buf);
 }
+
+#endif

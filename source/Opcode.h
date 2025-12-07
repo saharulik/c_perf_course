@@ -104,6 +104,8 @@ struct AsmCommand {
   int8_t rm;
   bool isWide;
   int16_t spec;
+
+  int16_t size;
 };
 
 struct MemState {
@@ -119,13 +121,51 @@ struct MemState {
   Snapshot next;
 };
 
+const int8_t* disassem(const int8_t* first, AsmCommand& asmCom);
+
+// get_mem_state(const AsmCommand& asmCom)
+
+class Mem {
+  std::unordered_map<REG_FIELD, decltype(AsmCommand::data)> registers {
+    { REG_FIELD::AX, { 0x0 } },
+    { REG_FIELD::CX, { 0x0 } },
+    { REG_FIELD::DX, { 0x0 } },
+    { REG_FIELD::BX, { 0x0 } },
+    { REG_FIELD::SP, { 0x0 } },
+    { REG_FIELD::BP, { 0x0 } },
+    { REG_FIELD::SI, { 0x0 } },
+    { REG_FIELD::DI, { 0x0 } },
+  };
+
+  bool ZF { false };
+  bool SF { false };
+  decltype(AsmCommand::data) IP { 0x0 };
+
+
+
+  int16_t getMemCell(const AsmCommand& com, int16_t& src) {
+      if (com.opcode == OPCODE::MOV_IMM_R) {
+          dest = &registers[(REG_FIELD)com.reg];
+          src = com.data;
+      }
+      else if (com.opcode == OPCODE::ADD_IMM_RM) {
+          dest = &registers[(REG_FIELD)com.rm];
+          return com.spec; 
+      }
+      else {
+          dest = &registers[(REG_FIELD)com.rm];
+          return registers[(REG_FIELD)com.reg];
+      }
+  }
+};
+
 struct Disassembler {
   std::vector<AsmCommand> list_coms;
   std::vector<MemState> list_mem;
-  std::vector<decltype(AsmCommand::data)> list_ip;
+  std::vector<int16_t> list_ip;
   std::unordered_set<decltype(list_coms.size())> postIns;
 
-  std::unordered_map<REG_FIELD, decltype(AsmCommand::data)> memory {
+  std::unordered_map<REG_FIELD, int16_t> memory {
     { REG_FIELD::AX, { 0x0 } },
     { REG_FIELD::CX, { 0x0 } },
     { REG_FIELD::DX, { 0x0 } },
@@ -139,16 +179,8 @@ struct Disassembler {
   bool SF { false };
   decltype(AsmCommand::data) IP { 0x0 };
 
-  void disassem(const int8_t& buf, const size_t buf_size);
+  void disassem(const int8_t* beg, const int8_t* const end);
   void proc_memory_table();
   void preprocess();
   std::string getAsmCode();
 };
-
-void get_mode_reg_rm(const char byte, MODE& mode, int8_t& reg, int8_t& rm);
-
-std::string opcode_pattern_mode_1(const int8_t*& buf, const char& inst_str);
-std::string opcode_pattern_mode_2(const int8_t*& buf, const char& inst_str);
-std::string opcode_pattern_mode_3(const int8_t*& buf, const char& inst_str);
-std::string opcode_pattern_mode_4(const int8_t*& buf, const char& inst_str);
-std::string opcode_pattern_one_byte(const int8_t*& buf, const char& inst_str);
