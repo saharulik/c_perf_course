@@ -2,9 +2,7 @@
 
 #include <cstdint>
 #include <string>
-#include <vector>
-#include <unordered_set>
-#include <unordered_map>
+#include <array>
 
 enum class OPCODE : uint8_t {
   MOV_R_RM     = 0b10001000,
@@ -126,61 +124,114 @@ const int8_t* disassem(const int8_t* first, AsmCommand& asmCom);
 // get_mem_state(const AsmCommand& asmCom)
 
 class Mem {
-  std::unordered_map<REG_FIELD, decltype(AsmCommand::data)> registers {
-    { REG_FIELD::AX, { 0x0 } },
-    { REG_FIELD::CX, { 0x0 } },
-    { REG_FIELD::DX, { 0x0 } },
-    { REG_FIELD::BX, { 0x0 } },
-    { REG_FIELD::SP, { 0x0 } },
-    { REG_FIELD::BP, { 0x0 } },
-    { REG_FIELD::SI, { 0x0 } },
-    { REG_FIELD::DI, { 0x0 } },
+  std::array<int16_t, 8> registers {
+    0x0, // REG_FIELD::AX
+    0x0, // REG_FIELD::CX
+    0x0, // REG_FIELD::DX
+    0x0, // REG_FIELD::BX
+    0x0, // REG_FIELD::SP
+    0x0, // REG_FIELD::BP
+    0x0, // REG_FIELD::SI
+    0x0, // REG_FIELD::DI
   };
 
-  bool ZF { false };
-  bool SF { false };
-  decltype(AsmCommand::data) IP { 0x0 };
+  public:
 
+    // Some flags not supported because it's optional and not affect on task realization 
+    struct FlagsState {
+      bool ZF { false };
+      bool SF { false };
+    };
+    
+  private:
 
+  FlagsState flags;
 
-  int16_t getMemCell(const AsmCommand& com, int16_t& src) {
-      if (com.opcode == OPCODE::MOV_IMM_R) {
-          dest = &registers[(REG_FIELD)com.reg];
-          src = com.data;
-      }
-      else if (com.opcode == OPCODE::ADD_IMM_RM) {
-          dest = &registers[(REG_FIELD)com.rm];
-          return com.spec; 
+  int16_t IP { 0x0 };
+
+  public:
+  
+  void get_Reg_Value(const AsmCommand& com, int16_t& src, REG_FIELD& reg) {
+    if (com.opcode == OPCODE::MOV_IMM_R) {
+      src = com.data;
+      reg = (REG_FIELD)com.reg;
+    }
+    else if (com.opcode == OPCODE::ADD_IMM_RM) {
+        src = com.spec;
+        reg = (REG_FIELD)com.rm;
       }
       else {
-          dest = &registers[(REG_FIELD)com.rm];
-          return registers[(REG_FIELD)com.reg];
+        src = registers[(size_t)(REG_FIELD)com.reg];
+        reg = (REG_FIELD)com.rm;
       }
   }
+
+  int16_t& getMemRegister(const REG_FIELD reg) {
+    return registers[(size_t)reg];
+  }
+
+  void setFlags(const int16_t &dest) {
+    if (dest == 0) {
+      flags.ZF = true;
+    }
+    else {
+      flags.ZF = false;
+    }
+
+    if (dest & 0x8000) {
+      flags.SF = true;
+    }
+    else {
+      flags.SF = false;
+    }
+  }
+
+  FlagsState getFlagsState() const {
+    return flags;
+  }
+
+  int16_t getIP() const {
+    return IP;
+  }
+  
+  void add(int16_t& dest, const int16_t src) {
+    dest += src;
+    setFlags(dest);
+  }
+
+  void sub(int16_t& dest, const int16_t src) {
+    dest -= src;
+    setFlags(dest);
+  }
+
+  void move(int16_t& dest, const int16_t src) {
+    dest = src;
+  }
+
+  void compare(const int16_t& dest, const int16_t src) {
+    setFlags(dest - src);
+  }
+
+  void proc_memory_table(const AsmCommand& com, int16_t& dest, const int16_t src);
+  
 };
 
-struct Disassembler {
-  std::vector<AsmCommand> list_coms;
-  std::vector<MemState> list_mem;
-  std::vector<int16_t> list_ip;
-  std::unordered_set<decltype(list_coms.size())> postIns;
-
-  std::unordered_map<REG_FIELD, int16_t> memory {
-    { REG_FIELD::AX, { 0x0 } },
-    { REG_FIELD::CX, { 0x0 } },
-    { REG_FIELD::DX, { 0x0 } },
-    { REG_FIELD::BX, { 0x0 } },
-    { REG_FIELD::SP, { 0x0 } },
-    { REG_FIELD::BP, { 0x0 } },
-    { REG_FIELD::SI, { 0x0 } },
-    { REG_FIELD::DI, { 0x0 } },
-  };
-  bool ZF { false };
-  bool SF { false };
-  decltype(AsmCommand::data) IP { 0x0 };
-
-  void disassem(const int8_t* beg, const int8_t* const end);
-  void proc_memory_table();
-  void preprocess();
-  std::string getAsmCode();
+class MemState_new {
+public:
+  int16_t then;
+  int16_t after;
+  Mem::FlagsState flags;
+  int16_t ipcell;
 };
+
+size_t proc_jmps(AsmCommand *list_coms, size_t size);
+
+std::string getAsmStr(const AsmCommand& asmCom);
+std::string getMemStateStr(const MemState_new& memState);
+
+void getAsmDestSrcStrs(const AsmCommand& com, std::string& dest, std::string& src);
+const char* getInstrStr(const AsmCommand& com);
+const char* getRegStr(const REG_FIELD reg);
+std::string printReg(const char* regName, int16_t data);
+
+std::string getMemStateStr(const MemState_new& memState, const std::string& dest, const Mem::FlagsState prevFlagsState, int16_t& curIPcell);
