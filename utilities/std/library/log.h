@@ -1,5 +1,4 @@
-#ifndef PERFAWARE_LIBRARY_LOG_H_   
-#define PERFAWARE_LIBRARY_LOG_H_
+#pragma once
 
 #include <iostream>
 
@@ -52,5 +51,3 @@ namespace Iva {
             }
 
 }
-
-#endif // PERFAWARE_LIBRARY_LOG_H_

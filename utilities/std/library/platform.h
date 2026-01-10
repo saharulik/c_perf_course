@@ -12,5 +12,4 @@ namespace Iva {
 
     std::string get_file_name(const char& file_path);
 
-
 } // Iva

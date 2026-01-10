@@ -1,7 +1,4 @@
-#ifndef PERFAWARE_LIBRARY_ARRAY_H_
-#define PERFAWARE_LIBRARY_ARRAY_H_
-
-// #include <cstddef>
+#pragma once
 
 #include "log.h"
 
@@ -58,5 +55,3 @@ namespace Iva {
     };
 
 }
-
-#endif // PERFAWARE_LIBRARY_ARRAY_H_
