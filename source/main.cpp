@@ -1,70 +1,35 @@
+#include <ios>
 #include <iostream>
 #include <set>
-#include "Opcode.h"
-#include <io.h>
+#include <fstream>
 #include <vector>
 
-bool findJmp(const AsmCommand &com) {
-  switch (com.opcode) {
-  case OPCODE::RET_JNE_JNZ:
-  case OPCODE::RET_JE_JZ:
-  case OPCODE::RET_JL_JNGE:
-  case OPCODE::RET_JLE_JNG:
-  case OPCODE::RET_JB_JNAE:
-  case OPCODE::RET_JBE_JNA:
-  case OPCODE::RET_JP_JPE:
-  case OPCODE::RET_JO:
-  case OPCODE::RET_JS:
-  case OPCODE::RET_JNL_JGE:
-  case OPCODE::RET_JNLE_JG:
-  case OPCODE::RET_JNB_JAE:
-  case OPCODE::RET_JNBE_JA:
-  case OPCODE::RET_JNP_JPO:
-  case OPCODE::RET_JNO:
-  case OPCODE::RET_JNS:
-  case OPCODE::RET_LOOP:
-  case OPCODE::RET_JCXZ:
-  case OPCODE::RET_LOOPZ_LOOPE:
-  case OPCODE::RET_LOOPNZ_LOOPNE: {
-    return true;
-  }
-  };
-  return false;
-}
+#include "library/log.h"
 
-std::string getAsmMemStr(const AsmCommand& asmComs, const MemState_new& memStates, const Mem::FlagsState prevFlagsState, int16_t& curIPcell) {
+#include "Opcode.h"
 
-  std::string asmStr;
+int main(int argc, char* argv[]) {
 
-  asmStr += getInstrStr(asmComs);
-  asmStr += ' ';
-  std::string dest;
-  std::string src;
-  getAsmDestSrcStrs(asmComs, dest, src);
-  if (dest.ends_with(':')) {
-    asmStr.clear();
-  }
-  asmStr += dest;
-  if (!src.empty()) {
-    asmStr += ", ";
-    asmStr += src;
+  if (argc != 3) {
+    Iva::log_error("Invalid number of arguments");
+    return 1;
   }
 
-  asmStr += " ;";
-  asmStr += getMemStateStr(memStates, dest, prevFlagsState, curIPcell);
+  std::ifstream inputFile(argv[1]);
+  if (!inputFile.is_open()) {
+    Iva::log_error("Failed to open file ", argv[1]);
+    return 1;
+  }
 
-  return asmStr;
-}
-
-int main() {
-
+  // Reading binary file 
   std::vector<int8_t> file_buffer;
-
-  if (!_isatty(_fileno(stdin))) { // only possible way to check empty stdin on windows?
-    std::cin.seekg(0, std::ios_base::end);
-    file_buffer.resize(std::cin.tellg());
-    std::cin.seekg(0);
-    std::cin.read((char *)file_buffer.data(), file_buffer.size());
+  {
+    inputFile.seekg(0, std::ios_base::end);
+    auto fileSize = inputFile.tellg();
+    file_buffer.resize(fileSize);
+    inputFile.seekg(0);
+    inputFile.read((char*)file_buffer.data(), fileSize);
+    inputFile.close();
   }
 
   // view in binary
@@ -76,27 +41,37 @@ int main() {
   }
   #endif
 
+  // Disassembling
   {
+
+    // Disassembling binary to structures
     std::vector<AsmCommand> asmComs;
-    asmComs.reserve(file_buffer.size());
-    for (const auto* iter = file_buffer.data(); iter != file_buffer.data() + file_buffer.size();) {
-      AsmCommand asmCom;
-      iter = disassem(iter, asmCom);
-      asmComs.push_back(asmCom);
+    {
+      asmComs.reserve(file_buffer.size());
+      for (const auto* iter = file_buffer.data(); iter != file_buffer.data() + file_buffer.size();) {
+        AsmCommand asmCom;
+        iter = disassem(iter, asmCom);
+        asmComs.push_back(asmCom);
+      }
     }
 
-    // Process jmps
+    // Process jumps
+    // Needed to add jumps labels. Because labels not writed in binary instead of
+    // it's used to be offset data in jumps commands 
     {
       std::set<size_t> asmLabels;
+      // Find jumps and reading offset
       for (size_t i = 0; i < asmComs.size(); i += 1) {
-        const auto isJmp = findJmp(asmComs[i]);
+        const auto isJmp = findJmp(asmComs[i].opcode);
         if (isJmp) {
-          auto index = i + (asmComs[i].data / 2) /* + 1 because 'data' can be negative */;
+          auto index = i + (asmComs[i].data / 2) + 1;
           index = (index == size_t(-1)) ? 0 : index; 
           asmComs[i].spec = index;
           asmLabels.insert(index);
         }
       }
+
+      // Adding labels to instructions as of specific jump
       size_t i = 0;
       for (const auto& label : asmLabels) {
         AsmCommand asmLabel;
@@ -109,18 +84,21 @@ int main() {
     }
 
     // Process memory
+    // Track memory for writing to output
+    // Supported: track memory registers changes,
+    // flags states, tracking instruction pointer (IP)
     Mem memoryTable;
-    std::vector<MemState_new> memStates;
+    std::vector<MemState> memStates;
     {
       memStates.reserve(asmComs.size());
       for (const auto& asmCom : asmComs) {
-        int16_t data;
+        int16_t src;
         REG_FIELD regField;
-        memoryTable.get_Reg_Value(asmCom, data, regField);
+        memoryTable.get_Reg_Value(asmCom, src, regField);
         auto& dest = memoryTable.getMemRegister(regField);
-        MemState_new memState;
+        MemState memState;
         memState.then = dest;
-        memoryTable.proc_memory_table(asmCom, dest, data);
+        memoryTable.proc_memory_table(asmCom, dest, src);
         memState.after = dest;
         memState.flags = memoryTable.getFlagsState();
         memState.ipcell = memoryTable.getIP();
@@ -129,7 +107,12 @@ int main() {
     }
 
     // Print asm file
+    // Printing assembler instructions, memory states on every command and final states on registers, flags and IP
     {
+      std::ofstream fileOut(argv[2]);
+      std::streambuf* originalCoutBuffer = std::cout.rdbuf();
+      std::cout.rdbuf(fileOut.rdbuf());
+
       std::cout << "bits 16"; // optional
       std::cout << '\n';
 
@@ -137,22 +120,21 @@ int main() {
       const Mem::FlagsState zeroFlagsState;
       Mem::FlagsState curFlagsState = zeroFlagsState;
       for (size_t i = 0; i < asmComs.size(); i += 1) {
-        std::cout << getAsmMemStr(asmComs[i], memStates[i], curFlagsState,
-                                  curIPcell);
+        std::cout << getAsmMemStr(asmComs[i], memStates[i], curFlagsState, curIPcell);
         curIPcell = memStates[i].ipcell;
         curFlagsState = memStates[i].flags;
         std::cout << '\n';
       }
 
-      // Final registers
+      // Final memory state
       {
-        std::cout << "\n; Final registers:\n"; // TODO Complete formatting for final
+        std::cout << "\n; Final registers:\n";
 
         // registers
         auto outReg = [&](const REG_FIELD reg) {
           const auto regVal = memoryTable.getMemRegister(reg);
           if (regVal) {
-            std::cout << printReg(getRegStr(reg), regVal);
+            std::cout << getRegValuesStr(getRegStr(reg), regVal);
           }
         };
 
@@ -165,8 +147,10 @@ int main() {
         outReg(REG_FIELD::SI);
         outReg(REG_FIELD::DI);
 
-        std::cout << printReg("ip", memoryTable.getIP());
+        // IP
+        std::cout << getRegValuesStr("ip", memoryTable.getIP());
 
+        // Flags
         std::string flagsStr;
         auto flagsState = memoryTable.getFlagsState();
         if (flagsState.ZF) {
@@ -180,6 +164,8 @@ int main() {
           std::cout << flagsStr;
         }
       }
+      std::cout.rdbuf(originalCoutBuffer);
+      fileOut.close();
     }
   }
 

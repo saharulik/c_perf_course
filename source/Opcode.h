@@ -42,23 +42,22 @@ enum class OPCODE : uint8_t {
 
   RET_LOOPZ_LOOPE   = 0b11100001,
   RET_LOOPNZ_LOOPNE = 0b11100000,
-  MAX = 8
 };
 
-enum class OPERATION {
-  MOVE,
-  ADD,
-  SUB,
-  CMP
-};
-
+// Modes for instructions
 enum class MODE : int8_t {
-    M   = 0b00,
-    M8  = 0b01,
-    M16 = 0b10,
-    R   = 0b11,
+    M   = 0b00, // Memory, with no displacement ("cmp bx, [bp]", "mov al, [bx + si]")
+    M8  = 0b01, // Memory, with 8-bit displacement ("cmp bh, [bp + si + 4]")
+    M16 = 0b10, // Memory, with 16-bit displacement ("mov al, [bx + si + 4999]")
+    R   = 0b11, // Only registers ("mov ax, 8", "add ax, bx")
 };
 
+// Used for opcodes
+// ADD_IMM_RM
+// SUB_IMM_RM
+// CMP_IMM_RM
+// (Have same opcode codes)
+// To determinate kind of operation with immediate
 enum REG_COM : int8_t {
     ADD = 0b000,
     SUB = 0b101,
@@ -82,65 +81,73 @@ enum class REG_FIELD : int8_t {
     BP = CH,
     SI = DH,
     DI = BH,
-    BX_SI = AL,
-    BX_DI = CL,
-    BP_SI = DL,
-    BP_DI = BL,
-    _SI = AH,
-    _DI = CH,
     DIRECT_ADDRESS = DH, // unique situation
-    _BP = DIRECT_ADDRESS,
-    _BX = BH,
-    Max = _BX + 1
+    Max = BH + 1
 };
 
+// Instruction structure
 struct AsmCommand {
-  OPCODE opcode;
-  MODE mode;
-  int16_t data;
-  int8_t reg;
-  int8_t rm;
-  bool isWide;
-  int16_t spec;
+  OPCODE  opcode;
+  MODE    mode;
+  int16_t data; // address, offest
+  int8_t  reg; // register to write or read
+  int8_t  rm; // register/memory to write or read
+  bool    isWide; // is handling with wide or byte
+  int16_t spec; // special cases (destination is reg or not, immediate for writing to addresses)
 
-  int16_t size;
+  int16_t size; // Size of instruction in bytes
 };
 
-struct MemState {
-
-  struct Snapshot {
-    decltype(AsmCommand::data) memcell;
-    bool ZF;  
-    bool SF;
-    decltype(AsmCommand::data) ipcell;
-  };
-
-  Snapshot prev;
-  Snapshot next;
-};
-
+// Binary file of 8086 is structured to just array of instructions
+// Every instruction is started with opcode.
+// Opcode determinate next instruction like mov, add, sub, cmp and etc.
+// In firts byte of every instruction is going to be opcode
+// Firstly by reading opcode the instrucion is determined.
+// After getting instruction the specific algorithm is called to handle.
+// See Opcode.cpp for handling algorithms
+// Typical instruction structure:
+//
+//         BYTE 1               BYTE 2             BYTE 3               BYTE 4    
+//    __________________  __________________  _ _ _ _ _ _ _ _ _   _ _ _ _ _ _ _ _ _
+//   | 1 2 3 4 5 6 7 8 | | 1 2 3 4 5 6 7 8 | |                 | |                 |
+//   | OPCODE      D W | | MOD REG   R/M   | | LOW DISP/DATA   | | HIGH DISP/DATA  |
+//   ___________________ ___________________  _ _ _ _ _ _ _ _ _  _ _ _ _ _ _ _ _ _ _
+//
+//        BYTE 5              BYTE 6
+//   _ _ _ _ _ _ _ _ _   _ _ _ _ _ _ _ _ _
+//  |                 | |                 | 
+//  |  LOW DATA       | | HIGH DATA       |
+//   _ _ _ _ _ _ _ _ _  _ _ _ _ _ _ _ _ _
+// 
+// D - Destination (to register/from register)
+// W - wide or byte operation
+// MOD - register mode or memory
+// REG - register to write/read
+// R/M (register/memory) - from register/memory or to
 const int8_t* disassem(const int8_t* first, AsmCommand& asmCom);
 
-// get_mem_state(const AsmCommand& asmCom)
+bool findJmp(const OPCODE opcode);
 
+// This is memory table class
+// Used for track memory changes in registers and memory + flags and IP
 class Mem {
   std::array<int16_t, 8> registers {
-    0x0, // REG_FIELD::AX
-    0x0, // REG_FIELD::CX
-    0x0, // REG_FIELD::DX
-    0x0, // REG_FIELD::BX
-    0x0, // REG_FIELD::SP
-    0x0, // REG_FIELD::BP
-    0x0, // REG_FIELD::SI
-    0x0, // REG_FIELD::DI
+    0x0, // AX
+    0x0, // CX
+    0x0, // DX
+    0x0, // BX
+    0x0, // SP
+    0x0, // BP
+    0x0, // SI
+    0x0, // DI
   };
 
   public:
 
-    // Some flags not supported because it's optional and not affect on task realization 
+    // Some flags not supported because it's optional and not affect on tasks realization 
     struct FlagsState {
-      bool ZF { false };
-      bool SF { false };
+      bool ZF { false }; // Zero flag (if last operation leave register/memory with zero value the flag is set, except mov)
+      bool SF { false }; // Signed flag (Used to check if last operation leave register/memory with 1 on last bit, except mov)
     };
     
   private:
@@ -151,6 +158,7 @@ class Mem {
 
   public:
   
+  // Used to determinate source and destination
   void get_Reg_Value(const AsmCommand& com, int16_t& src, REG_FIELD& reg) {
     if (com.opcode == OPCODE::MOV_IMM_R) {
       src = com.data;
@@ -170,7 +178,7 @@ class Mem {
     return registers[(size_t)reg];
   }
 
-  void setFlags(const int16_t &dest) {
+  void setFlags(const int16_t dest) {
     if (dest == 0) {
       flags.ZF = true;
     }
@@ -208,15 +216,16 @@ class Mem {
     dest = src;
   }
 
-  void compare(const int16_t& dest, const int16_t src) {
+  void compare(const int16_t dest, const int16_t src) {
     setFlags(dest - src);
   }
 
+  // Proccessing memory with instruction (dest and src needed to print memory changes)
   void proc_memory_table(const AsmCommand& com, int16_t& dest, const int16_t src);
   
 };
 
-class MemState_new {
+class MemState {
 public:
   int16_t then;
   int16_t after;
@@ -224,14 +233,11 @@ public:
   int16_t ipcell;
 };
 
-size_t proc_jmps(AsmCommand *list_coms, size_t size);
-
-std::string getAsmStr(const AsmCommand& asmCom);
-std::string getMemStateStr(const MemState_new& memState);
-
-void getAsmDestSrcStrs(const AsmCommand& com, std::string& dest, std::string& src);
-const char* getInstrStr(const AsmCommand& com);
+// Get register string 
 const char* getRegStr(const REG_FIELD reg);
-std::string printReg(const char* regName, int16_t data);
 
-std::string getMemStateStr(const MemState_new& memState, const std::string& dest, const Mem::FlagsState prevFlagsState, int16_t& curIPcell);
+// Used for print final register state
+std::string getRegValuesStr(const char* regName, int16_t data);
+
+// Get instruction string with memory changes
+std::string getAsmMemStr(const AsmCommand& asmComs, const MemState& memStates, const Mem::FlagsState prevFlagsState, int16_t& curIPcell);

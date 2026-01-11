@@ -1,9 +1,9 @@
 #include "Opcode.h"
 #include <array>
 #include <unordered_map>
-#include <format>
 #include "library/log.h"
 
+// For instructions operating on byte 
 const std::array<const char *, static_cast<size_t>(REG_FIELD::Max)> str_reg_arr {
     "al",
     "cl",
@@ -15,6 +15,7 @@ const std::array<const char *, static_cast<size_t>(REG_FIELD::Max)> str_reg_arr 
     "bh",
 };
 
+// For instructions operating on wide
 const std::array<const char *, static_cast<size_t>(REG_FIELD::Max)> str_wreg_arr {
     "ax",
     "cx",
@@ -26,6 +27,7 @@ const std::array<const char *, static_cast<size_t>(REG_FIELD::Max)> str_wreg_arr
     "di",
 };
 
+// For instrucions with memory mode 
 const std::array<const char *, static_cast<size_t>(REG_FIELD::Max)> str_mem_arr {
     "bx + si",
     "bx + di",
@@ -37,45 +39,48 @@ const std::array<const char *, static_cast<size_t>(REG_FIELD::Max)> str_mem_arr 
     "bx",
 };
 
+// Opcode mapping instrucion strings
 std::unordered_map<OPCODE, const char *> opcode_str_map{
-    {OPCODE::MOV_R_RM, {"mov"}},
+    {OPCODE::MOV_R_RM,   {"mov"}},
     {OPCODE::MOV_IMM_RM, {"mov"}},
-    {OPCODE::MOV_IMM_R, {"mov"}},
+    {OPCODE::MOV_IMM_R,  {"mov"}},
 
-    {OPCODE::ADD_R_RM, {"add"}},
-    {OPCODE::ADD_IMM_RM, {"REPLACE_HERE"}},
+    {OPCODE::ADD_R_RM,     {"add"}},
+    {OPCODE::ADD_IMM_RM,   {"REPLACE_HERE"}},
     {OPCODE::ADD_IMM_ACML, {"add"}},
 
-    {OPCODE::SUB_R_RM, {"sub"}},
-    {OPCODE::SUB_IMM_RM, {"REPLACE_HERE"}},
+    {OPCODE::SUB_R_RM,     {"sub"}},
+    {OPCODE::SUB_IMM_RM,   {"REPLACE_HERE"}},
     {OPCODE::SUB_IMM_ACML, {"sub"}},
 
-    {OPCODE::CMP_R_RM, {"cmp"}},
-    {OPCODE::CMP_IMM_RM, {"REPLACE_HERE"}},
+    {OPCODE::CMP_R_RM,      {"cmp"}},
+    {OPCODE::CMP_IMM_RM,   {"REPLACE_HERE"}},
     {OPCODE::CMP_IMM_ACML, {"cmp"}},
 
     {OPCODE::RET_JNE_JNZ, {"jnz"}},
-    {OPCODE::RET_JE_JZ, {"jz"}},
+    {OPCODE::RET_JE_JZ,   {"jz"}},
     {OPCODE::RET_JL_JNGE, {"jnge"}},
     {OPCODE::RET_JLE_JNG, {"jng"}},
     {OPCODE::RET_JB_JNAE, {"jnae"}},
     {OPCODE::RET_JBE_JNA, {"jna"}},
-    {OPCODE::RET_JP_JPE, {"jpe"}},
-    {OPCODE::RET_JO, {"jo"}},
-    {OPCODE::RET_JS, {"js"}},
+    {OPCODE::RET_JP_JPE,  {"jpe"}},
+    {OPCODE::RET_JO,      {"jo"}},
+    {OPCODE::RET_JS,      {"js"}},
     {OPCODE::RET_JNL_JGE, {"jge"}},
     {OPCODE::RET_JNLE_JG, {"jg"}},
     {OPCODE::RET_JNB_JAE, {"jae"}},
     {OPCODE::RET_JNBE_JA, {"ja"}},
     {OPCODE::RET_JNP_JPO, {"jpo"}},
-    {OPCODE::RET_JNO, {"jno"}},
-    {OPCODE::RET_JNS, {"jns"}},
-    {OPCODE::RET_LOOP, {"loop"}},
-    {OPCODE::RET_JCXZ, {"jcxz"}},
-    {OPCODE::RET_LOOPZ_LOOPE, {"loope"}},
+    {OPCODE::RET_JNO,     {"jno"}},
+    {OPCODE::RET_JNS,     {"jns"}},
+    {OPCODE::RET_LOOP,    {"loop"}},
+    {OPCODE::RET_JCXZ,    {"jcxz"}},
+
+    {OPCODE::RET_LOOPZ_LOOPE,   {"loope"}},
     {OPCODE::RET_LOOPNZ_LOOPNE, {"loopne"}},
 };
 
+// Handling scenario of opcodes with mode 
 std::string get_Dest_RM(const AsmCommand &com) {
   std::string dest;
   switch (com.mode) {
@@ -105,8 +110,7 @@ std::string get_Dest_RM(const AsmCommand &com) {
     dest += std::to_string(com.data);
     dest += ']';
   } break;
-  case MODE::R: { // where can be check for not writing wide to low or high,
-                  // but right now not take respons.
+  case MODE::R: {
     if (com.isWide) {
       dest = str_wreg_arr[com.rm];
     } else {
@@ -120,6 +124,7 @@ std::string get_Dest_RM(const AsmCommand &com) {
   return dest;
 }
 
+// Getting destination and source string of instruction
 void getAsmDestSrcStrs(const AsmCommand& com, std::string& dest, std::string& src) {
 
   switch (com.opcode) {
@@ -146,8 +151,8 @@ void getAsmDestSrcStrs(const AsmCommand& com, std::string& dest, std::string& sr
   } break;
   // case OPCODE::SUB_IMM_RM:
   // case OPCODE::CMP_IMM_RM:
-  case OPCODE::MOV_IMM_RM:
-  case OPCODE::ADD_IMM_RM: {
+  case OPCODE::ADD_IMM_RM:
+  case OPCODE::MOV_IMM_RM: {
     if (com.mode != MODE::R)
       dest += (com.isWide) ? "word " : "byte ";
 
@@ -164,13 +169,14 @@ void getAsmDestSrcStrs(const AsmCommand& com, std::string& dest, std::string& sr
     src = std::to_string(com.data);
 
   } break;
+  // Accumulator is always AX for wide and AL for byte
   case OPCODE::ADD_IMM_ACML:
   case OPCODE::SUB_IMM_ACML:
   case OPCODE::CMP_IMM_ACML: {
     if (com.isWide) {
-      dest = str_wreg_arr[(decltype(str_wreg_arr.size()))REG_FIELD::AX];
+      dest = str_wreg_arr[(size_t)REG_FIELD::AX];
     } else {
-      dest = str_reg_arr[(decltype(str_wreg_arr.size()))REG_FIELD::AL];
+      dest = str_reg_arr[(size_t)REG_FIELD::AL];
     }
     src = std::to_string(com.data);
   } break;
@@ -196,6 +202,7 @@ void getAsmDestSrcStrs(const AsmCommand& com, std::string& dest, std::string& sr
   case OPCODE::RET_LOOPNZ_LOOPNE: {
     dest += "label_";
     dest += std::to_string(com.spec);
+    // Special case for label. Reg was marked with 2 in labels handling
     if (com.reg == 2) {
        dest += ':';
     }
@@ -208,6 +215,7 @@ void getAsmDestSrcStrs(const AsmCommand& com, std::string& dest, std::string& sr
   };
 }
 
+// Getting operation string of instruction
 const char* getInstrStr(const AsmCommand &com) {
   auto instrStr = opcode_str_map[com.opcode];
   if (com.opcode == OPCODE::ADD_IMM_RM) {
@@ -233,6 +241,7 @@ const char* getRegStr(const REG_FIELD reg) {
   return str_wreg_arr[(int)reg];
 }
 
+// Get data in hex string
 std::string getHex16bitStr(uint16_t value) {
     const char* HEXNUMS = "0123456789abcdef";
     if (value == 0) {
@@ -257,11 +266,11 @@ std::string printCell(const char* regName, const int16_t prev, const int16_t nex
     return strComs;
 }
 
-std::string getMemStateStr(const MemState_new& memState, const std::string& dest, const Mem::FlagsState prevFlagsState, int16_t& curIPcell) {
+std::string getMemStateStr(const MemState& memState, const std::string& dest, const Mem::FlagsState prevFlagsState, int16_t& curIPcell) {
 
   std::string memStr;
 
-  // Add memory dump
+  // Add memory dump (before and after)
   {
     if (memState.then != memState.after) {
       memStr += ' ';
@@ -308,7 +317,7 @@ std::string getMemStateStr(const MemState_new& memState, const std::string& dest
   return memStr;
 }
 
-std::string printReg(const char* regName, int16_t data) {
+std::string getRegValuesStr(const char* regName, int16_t data) {
     std::string strComs = std::format(";{:>6}", regName);
     strComs += ": 0x";
     auto hexStr = getHex16bitStr(data);
@@ -320,4 +329,28 @@ std::string printReg(const char* regName, int16_t data) {
     strComs += std::to_string(data);
     strComs += ")\n";
     return strComs;
+}
+
+std::string getAsmMemStr(const AsmCommand& asmComs, const MemState& memStates, const Mem::FlagsState prevFlagsState, int16_t& curIPcell) {
+
+  std::string asmStr;
+
+  asmStr += getInstrStr(asmComs);
+  asmStr += ' ';
+  std::string dest;
+  std::string src;
+  getAsmDestSrcStrs(asmComs, dest, src);
+  if (dest.ends_with(':')) {
+    asmStr.clear();
+  }
+  asmStr += dest;
+  if (!src.empty()) {
+    asmStr += ", ";
+    asmStr += src;
+  }
+
+  asmStr += " ;";
+  asmStr += getMemStateStr(memStates, dest, prevFlagsState, curIPcell);
+
+  return asmStr;
 }
