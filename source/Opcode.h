@@ -160,18 +160,24 @@ class Mem {
   
   // Used to determinate source and destination
   void get_Reg_Value(const AsmCommand& com, int16_t& src, REG_FIELD& reg) {
-    if (com.opcode == OPCODE::MOV_IMM_R) {
+    if (   com.opcode == OPCODE::MOV_IMM_R
+        || com.opcode == OPCODE::ADD_IMM_ACML
+        || com.opcode == OPCODE::SUB_IMM_ACML
+        || com.opcode == OPCODE::CMP_IMM_ACML) {
       src = com.data;
       reg = (REG_FIELD)com.reg;
     }
     else if (com.opcode == OPCODE::ADD_IMM_RM) {
         src = com.spec;
         reg = (REG_FIELD)com.rm;
-      }
-      else {
+    }
+    else if (findJmp(com.opcode)) {
+      reg = REG_FIELD::AL; // for passing destination, anyway same value for then and after
+    }
+    else {
         src = registers[(size_t)(REG_FIELD)com.reg];
         reg = (REG_FIELD)com.rm;
-      }
+    }
   }
 
   int16_t& getMemRegister(const REG_FIELD reg) {
