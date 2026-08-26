@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 4.2)
 
 project(c_perf_course)
 
+OPTION(ENABLE_LABEL_MODE "Use label mode" OFF)
+
 add_library(compiler_flags INTERFACE)
 target_compile_features(compiler_flags INTERFACE cxx_std_23)
 
@@ -12,6 +14,12 @@ target_compile_options(compiler_flags INTERFACE
   "$<${gcc_like_cxx}:$<BUILD_INTERFACE:-Wall;-Wextra;-Wshadow;-Wformat=2;-Wunused>>"
   "$<${msvc_cxx}:$<BUILD_INTERFACE:-W4>>"
 )
+
+if (ENABLE_LABEL_MODE)
+  add_definitions(
+    -DLABEL_MODE
+  )
+endif()
 
 add_subdirectory(source)
 add_subdirectory(utilities/std)

@@ -172,6 +172,7 @@ class Mem {
         reg = (REG_FIELD)com.rm;
     }
     else if (findJmp(com.opcode)) {
+      src = com.data;
       reg = REG_FIELD::AL; // for passing destination, anyway same value for then and after
     }
     else {
@@ -224,6 +225,11 @@ class Mem {
 
   void compare(const int16_t dest, const int16_t src) {
     setFlags(dest - src);
+  }
+
+  void jump(const int16_t src) {
+    if (!getFlagsState().ZF)
+      IP += src;
   }
 
   // Proccessing memory with instruction (dest and src needed to print memory changes)

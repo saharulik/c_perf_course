@@ -200,12 +200,19 @@ void getAsmDestSrcStrs(const AsmCommand& com, std::string& dest, std::string& sr
   case OPCODE::RET_JCXZ:
   case OPCODE::RET_LOOPZ_LOOPE:
   case OPCODE::RET_LOOPNZ_LOOPNE: {
+    #ifndef LABEL_MODE
+    dest += '$';
+    if (com.data + com.size >= 0)
+      dest += '+';
+    dest += std::to_string(com.data + com.size);
+    #else // labels support
     dest += "label_";
     dest += std::to_string(com.spec);
     // Special case for label. Reg was marked with 2 in labels handling
     if (com.reg == 2) {
        dest += ':';
     }
+    #endif
     src.clear();
   } break;
     break;

@@ -1,8 +1,11 @@
 #include <ios>
 #include <iostream>
-#include <set>
 #include <fstream>
 #include <vector>
+
+#ifdef LABEL_MODE
+#include <set>
+#endif
 
 #include "library/log.h"
 
@@ -45,43 +48,61 @@ int main(int argc, char* argv[]) {
   {
 
     // Disassembling binary to structures
-    std::vector<AsmCommand> asmComs;
+    std::vector<AsmCommand> rawAsmComs;
     {
-      asmComs.reserve(file_buffer.size());
+      rawAsmComs.reserve(file_buffer.size());
       for (const auto* iter = file_buffer.data(); iter != file_buffer.data() + file_buffer.size();) {
         AsmCommand asmCom;
         iter = disassem(iter, asmCom);
-        asmComs.push_back(asmCom);
+        rawAsmComs.push_back(asmCom);
       }
     }
 
     // Process jumps
     // Needed to add jumps labels. Because labels not writed in binary instead of
     // it's used to be offset data in jumps commands 
+
+    #ifdef LABEL_MODE // Support jmps labels not needed anymore
     {
-      std::set<size_t> asmLabels;
-      // Find jumps and reading offset
-      for (size_t i = 0; i < asmComs.size(); i += 1) {
-        const auto isJmp = findJmp(asmComs[i].opcode);
-        if (isJmp) {
-          auto index = i + (asmComs[i].data / 2) + 1;
-          index = (index == size_t(-1)) ? 0 : index; 
-          asmComs[i].spec = index;
-          asmLabels.insert(index);
+      std::set<size_t> pos_label;
+      // size_t label_index = 0;
+      for (size_t i = 0; i < rawAsmComs.size(); i += 1) {
+        if (findJmp(rawAsmComs[i].opcode)) {
+          auto offset = rawAsmComs[i].data + rawAsmComs[i].size;
+          bool isUp = true;
+          if (offset <= 0)
+            isUp = false;
+          size_t j = 1;
+          if (isUp) {
+            for (; offset != 0; j++) {
+              offset -= rawAsmComs[i + j].size;
+            }
+          }
+          else {
+            for (; offset != 0; j++) {
+              offset += rawAsmComs[i - j].size;
+            }
+          }
+          const auto pos = i + (isUp ? j - 1 : -j + 1);
+          pos_label.insert(pos);
+          rawAsmComs[i].spec = pos;
         }
       }
 
       // Adding labels to instructions as of specific jump
       size_t i = 0;
-      for (const auto& label : asmLabels) {
+      for (const auto& label : pos_label) {
         AsmCommand asmLabel;
         asmLabel.opcode = OPCODE::RET_JE_JZ; // Not matter but processing in jumps
         asmLabel.reg = 2;
         asmLabel.spec = label;
-        asmComs.insert(asmComs.cbegin() + label + i, asmLabel);
+        asmLabel.size = 0;
+        asmLabel.data = 0;
+        rawAsmComs.insert(rawAsmComs.cbegin() + label + i, asmLabel);
         i += 1;
       }
     }
+    #endif
 
     // Process memory
     // Track memory for writing to output
@@ -89,8 +110,41 @@ int main(int argc, char* argv[]) {
     // flags states, tracking instruction pointer (IP)
     Mem memoryTable;
     std::vector<MemState> memStates;
+    std::vector<AsmCommand> asmComs;
     {
-      memStates.reserve(asmComs.size());
+      memStates.reserve(rawAsmComs.size());
+      asmComs.reserve(rawAsmComs.size());
+
+      #ifndef LABEL_MODE
+      int16_t prevIP = 0;
+      const auto asmComsSize = rawAsmComs.size();
+      for (size_t i = 0; i < asmComsSize; i += 1) {
+        asmComs.push_back(rawAsmComs[i]);
+
+        int16_t src;
+        REG_FIELD regField;
+        memoryTable.get_Reg_Value(rawAsmComs[i], src, regField);
+        auto& dest = memoryTable.getMemRegister(regField);
+        MemState memState;
+        memState.then = dest;
+        memoryTable.proc_memory_table(rawAsmComs[i], dest, src);
+        memState.after = dest;
+        memState.flags = memoryTable.getFlagsState();
+        const auto curIP = memoryTable.getIP();
+        memState.ipcell = curIP;
+        if (auto diff = prevIP + rawAsmComs[i].size - curIP; diff != 0) {
+          if (diff > 0) // IP down
+            for (; diff != 0; i -= 1)
+              diff -= rawAsmComs[i].size;
+          if (diff < 0) // IP up
+            for (; diff != 0; i += 1)
+              diff += rawAsmComs[i].size;
+        }
+        prevIP = curIP;
+        memStates.push_back(memState);
+      }
+      #else
+      asmComs = rawAsmComs;
       for (const auto& asmCom : asmComs) {
         int16_t src;
         REG_FIELD regField;
@@ -104,6 +158,7 @@ int main(int argc, char* argv[]) {
         memState.ipcell = memoryTable.getIP();
         memStates.push_back(memState);
       }
+      #endif
     }
 
     // Print asm file
